@@ -15,6 +15,8 @@ import KitchenTvScreen from "./pages/KitchenTvScreen";
 import KitchenPrepBoard from "./pages/KitchenPrepBoard";
 import KitchenPrepBoardDemo from "./pages/KitchenPrepBoardDemo";
 import KitchenPrivacy from "./pages/KitchenPrivacy";
+import NataleOrder from "./pages/NataleOrder";
+import NataleStaff from "./pages/NataleStaff";
 
 export default function App() {
   const [currentPath, setCurrentPath] = useState(window.location.pathname);
@@ -71,6 +73,10 @@ export default function App() {
         return <KitchenPrepBoardDemo />;
       case "/kitchen/privacy":
         return <KitchenPrivacy />;
+      case "/kitchen/natale":
+        return <NataleOrder />;
+      case "/kitchen/natale/staff":
+        return <NataleStaff />;
       default:
         return <CustomerKitchenEntry />;
     }
