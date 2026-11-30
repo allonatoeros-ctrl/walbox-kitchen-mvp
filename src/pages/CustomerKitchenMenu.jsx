@@ -20,7 +20,8 @@ import {
   readGoogleBusinessAttribution,
   trackGoogleBusinessEvent,
 } from '../lib/googleBusinessAttribution';
-import { supabase } from '../lib/supabaseClient';
+import StatisticsPreferences from '../components/kitchen/StatisticsPreferences';
+import { recordStatisticsEvent } from '../lib/supabaseClient';
 import KitchenCategoryTabs from '../components/kitchen/KitchenCategoryTabs';
 import MenuHero from '../components/kitchen/MenuHero';
 import PesiMassimiSection from '../components/kitchen/PesiMassimiSection';
@@ -226,10 +227,7 @@ export default function CustomerKitchenMenu() {
   const [cartRestored, setCartRestored] = useState(false);
   const [cartOpen, setCartOpen] = useState(false);
   useEffect(() => {
-    void trackGoogleBusinessEvent(supabase, 'visit');
-  }, []);
-  useEffect(() => {
-    if (cartOpen && orderItems.length > 0) void trackGoogleBusinessEvent(supabase, 'begin_checkout');
+    if (cartOpen && orderItems.length > 0) void trackGoogleBusinessEvent(recordStatisticsEvent, 'begin_checkout');
   }, [cartOpen, orderItems.length]);
   // Feedback add-to-cart (2026-09-24): toast breve + pulse del sacco + thumbnail che vola.
   const [addedToast, setAddedToast] = useState(null);
@@ -755,6 +753,7 @@ export default function CustomerKitchenMenu() {
           {itemCount > 0 && <span className="kh-brand-badge" aria-hidden="true">{itemCount}</span>}
         </button>
       </header>
+      <StatisticsPreferences />
 
       {/* Pannello CATEGORIE (hamburger): sopra testata e linguette sticky, sotto il sacco. */}
       {catsOpen && (

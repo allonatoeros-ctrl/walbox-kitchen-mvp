@@ -1,48 +1,87 @@
-const storageKey = 'walbox:google-business-attribution';
-const campaign = {
-  utm_source: 'google',
-  utm_medium: 'organic',
-  utm_campaign: 'google_business_profile',
-};
-const contentValues = ['website', 'menu'];
+export const statisticsChoiceKey = 'walbox:statistics-choice-v1';
+const contextKey = 'walbox:statistics-context-v1';
+const day = 24 * 60 * 60 * 1000;
+// Version of the notice and controls shown when the user opts in.
+export const statisticsNoticeVersion = 'google-business-v1';
+const campaign = { utm_source: 'google', utm_medium: 'organic', utm_campaign: 'google_business_profile' };
 
-export function readGoogleBusinessAttribution(browser = window) {
+export function googleBusinessPlacement(search) {
+  const query = new URLSearchParams(search);
+  const content = query.get('utm_content');
+  if (!['website', 'menu'].includes(content) || query.getAll('utm_content').length !== 1) return null;
+  return Object.entries(campaign).every(([key, value]) => query.getAll(key).length === 1 && query.get(key) === value)
+    ? content : null;
+}
+
+export function statisticsChoice(browser = window) {
   try {
-    const store = browser.sessionStorage;
-    const saved = JSON.parse(store.getItem(storageKey) || 'null');
-    const query = new URLSearchParams(browser.location.search);
-    const content = query.get('utm_content');
-    const tagged = contentValues.includes(content)
-      && Object.entries(campaign).every(([key, value]) => query.get(key) === value)
-      && [...Object.keys(campaign), 'utm_content'].every((key) => query.getAll(key).length === 1);
-
-    if (saved && contentValues.includes(saved.utm_content) && (!tagged || saved.utm_content === content)) {
-      return { ...campaign, utm_content: saved.utm_content, visit_id: saved.visit_id };
-    }
-    if (!tagged) return null;
-    const attribution = { ...campaign, utm_content: content, visit_id: browser.crypto.randomUUID() };
-    store.setItem(storageKey, JSON.stringify(attribution));
-    return attribution;
+    const entry = JSON.parse(browser.localStorage.getItem(statisticsChoiceKey));
+    return entry?.expires > Date.now() && ['accept', 'reject'].includes(entry.value) ? entry.value : null;
   } catch {
     return null;
   }
 }
 
-export function trackGoogleBusinessEvent(client, event, browser = window) {
-  const attribution = readGoogleBusinessAttribution(browser);
-  if (!attribution) return Promise.resolve();
+export function setStatisticsChoice(value, browser = window) {
+  if (!['accept', 'reject'].includes(value)) return;
+  try {
+    // Keep the preference so a refusal does not prompt again on every visit.
+    browser.localStorage.setItem(statisticsChoiceKey, JSON.stringify({ value, expires: Date.now() + 180 * day }));
+  } catch {
+    // Without permission to persist the choice, analytics stays disabled.
+  }
+  if (value === 'reject') clearStatisticsContext(browser);
+}
 
+export function clearStatisticsContext(browser = window) {
+  try {
+    browser.sessionStorage.removeItem(contextKey);
+  } catch {
+    // An inaccessible context cannot be used to record analytics.
+  }
+}
+
+function readContext(browser) {
+  if (statisticsChoice(browser) !== 'accept') return null;
+  try {
+    const context = JSON.parse(browser.sessionStorage.getItem(contextKey));
+    if (context?.expires > Date.now() && ['website', 'menu'].includes(context.placement)) return context;
+    if (context) browser.sessionStorage.removeItem(contextKey);
+  } catch {
+    // A missing or inaccessible preference must not affect ordering.
+  }
+  return null;
+}
+
+export function readGoogleBusinessAttribution(browser = window) {
+  const context = readContext(browser);
+  return context ? { ...campaign, utm_content: context.placement, notice_version: statisticsNoticeVersion } : null;
+}
+
+export function beginGoogleBusinessVisit(placement, browser = window) {
+  if (!placement || statisticsChoice(browser) !== 'accept') return;
+  try {
+    if (readContext(browser)?.placement === placement) return;
+    browser.sessionStorage.setItem(contextKey, JSON.stringify({ placement, expires: Date.now() + day }));
+  } catch {
+    // Attribution is optional.
+  }
+}
+
+export function trackGoogleBusinessEvent(record, event, browser = window) {
+  const context = readContext(browser);
+  if (!context || context[event]) return Promise.resolve();
+  try {
+    // Mark before the request. Retrying ambiguous requests would inflate counts.
+    browser.sessionStorage.setItem(contextKey, JSON.stringify({ ...context, [event]: true }));
+  } catch {
+    return Promise.resolve();
+  }
   return Promise.resolve().then(() => {
-    let eventId = attribution.visit_id;
-    if (event === 'begin_checkout') {
-      const key = `${storageKey}:checkout:${attribution.visit_id}`;
-      eventId = browser.sessionStorage.getItem(key) || browser.crypto.randomUUID();
-      browser.sessionStorage.setItem(key, eventId);
-    }
-    return client.rpc('kitchen_google_business_record_event', {
-      p_attribution: attribution,
+    if (statisticsChoice(browser) !== 'accept') return;
+    return record({
+      p_attribution: { ...campaign, utm_content: context.placement, notice_version: statisticsNoticeVersion },
       p_event: event,
-      p_event_id: eventId,
     });
   }).catch(() => {});
 }
@@ -50,20 +89,18 @@ export function trackGoogleBusinessEvent(client, event, browser = window) {
 export function finishGoogleBusinessCheckout(attribution, browser = window) {
   if (!attribution) return;
   try {
-    browser.sessionStorage.removeItem(`${storageKey}:checkout:${attribution.visit_id}`);
+    const context = readContext(browser);
+    if (context) browser.sessionStorage.setItem(contextKey, JSON.stringify({ ...context, begin_checkout: false }));
   } catch {
-    // Browser storage is optional.
+    // Attribution is optional.
   }
 }
 
 export async function createGoogleBusinessOrder(client, orderRpc, args, attribution) {
   if (attribution) {
     const result = await client.rpc('kitchen_customer_create_attributed_order', {
-      ...args,
-      p_attribution: attribution,
-      p_pickup_slot: args.p_pickup_slot ?? null,
+      ...args, p_attribution: attribution, p_pickup_slot: args.p_pickup_slot ?? null,
     });
-    // A missing RPC is rejected before a database transaction starts.
     if (result.error?.code !== 'PGRST202') return result;
   }
   return client.rpc(orderRpc, args);

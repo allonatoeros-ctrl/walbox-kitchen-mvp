@@ -1,7 +1,6 @@
 import { useEffect } from 'react';
 import './WalrusLanding.css';
-import { supabase } from '../lib/supabaseClient';
-import { trackGoogleBusinessEvent } from '../lib/googleBusinessAttribution';
+import StatisticsPreferences from '../components/kitchen/StatisticsPreferences';
 
 const CONTACT_NUMBER = '+393517892683';
 const PHONE_URL = 'tel:+393517892683';
@@ -23,7 +22,6 @@ function WhatsAppIcon() { return <svg aria-hidden="true" width="20" height="20" 
 
 export default function WalrusLanding() {
   useEffect(() => {
-    void trackGoogleBusinessEvent(supabase, 'visit');
     const oldTitle = document.title;
     const description = document.querySelector('meta[name="description"]');
     const oldDescription = description?.getAttribute('content');
@@ -52,6 +50,7 @@ export default function WalrusLanding() {
       <a className="wl-header-book" href={WHATSAPP_URL} target="_blank" rel="noopener noreferrer">PRENOTA UN TAVOLO <Arrow /></a>
     </header>
 
+    <StatisticsPreferences />
     <main id="contenuto">
       <section className="wl-hero">
         <div className="wl-hero-photo">

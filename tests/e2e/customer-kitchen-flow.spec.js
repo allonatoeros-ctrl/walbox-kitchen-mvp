@@ -2587,10 +2587,13 @@ test('61. Ritiro al Walrus: dopo le 22:15 la scelta è spenta con spiegazione', 
 
 const googleBusinessQuery = 'utm_source=google&utm_medium=organic&utm_campaign=google_business_profile';
 
-async function mockGoogleBusinessTracking(page, { unavailable = false } = {}) {
+async function mockGoogleBusinessTracking(page, { unavailable = false, enabled = true } = {}) {
   const events = [];
+  await page.route('**/rpc/kitchen_google_business_enabled', (route) => route.fulfill({ json: enabled }));
   await page.route('**/rpc/kitchen_google_business_record_event', async (route) => {
     events.push(route.request().postDataJSON());
+    expect(route.request().headers().authorization).toBe('Bearer isolated-test-key');
+    expect(route.request().headers().referer).toBeUndefined();
     await route.fulfill({ status: unavailable ? 503 : 204 });
   });
   return events;
@@ -2615,12 +2618,16 @@ test.describe('Google Business attribution', () => {
     });
 
     await page.goto(`/walrus?${googleBusinessQuery}&utm_content=website`);
-    await expect.poll(() => events.length).toBeGreaterThan(0);
-    const visitId = events[0].p_event_id;
+    const accept = page.getByRole('button', { name: 'Accetta statistiche' });
+    await expect(accept).toBeVisible();
+    expect(events).toEqual([]);
+    expect(await page.evaluate(() => sessionStorage.getItem('walbox:statistics-context-v1'))).toBeNull();
+    await accept.click();
+    await expect.poll(() => events.length).toBe(1);
     await page.getByRole('link', { name: 'APRI WALBOX', exact: true }).click();
     await expect(page).toHaveURL(/\/kitchen$/);
     await page.reload();
-    await expect.poll(() => events.filter((e) => e.p_event === 'visit').length).toBeGreaterThanOrEqual(3);
+    expect(events.filter((e) => e.p_event === 'visit')).toHaveLength(1);
 
     await page.getByRole('button', { name: /^PESI MASSIMI$/i }).click();
     await page.getByRole('button', { name: /^Aggiungi Pulled Pork, panino/i }).click();
@@ -2628,16 +2635,16 @@ test.describe('Google Business attribution', () => {
     await expect.poll(() => events.some((e) => e.p_event === 'begin_checkout')).toBe(true);
     await page.getByRole('button', { name: /Chiudi il sacco/i }).click();
     await page.getByRole('button', { name: /VAI ALLA CASSA/i }).click();
-    await expect.poll(() => events.filter((e) => e.p_event === 'begin_checkout').length).toBeGreaterThanOrEqual(2);
-    expect(new Set(events.filter((e) => e.p_event === 'begin_checkout').map((e) => e.p_event_id)).size).toBe(1);
-    expect(events.every((e) => e.p_attribution.utm_content === 'website' && e.p_attribution.visit_id === visitId)).toBe(true);
+    expect(events.filter((e) => e.p_event === 'begin_checkout')).toHaveLength(1);
+    expect(events.every((e) => e.p_attribution.utm_content === 'website'
+      && !Object.hasOwn(e, 'p_event_id') && !Object.hasOwn(e.p_attribution, 'visit_id'))).toBe(true);
 
     await chooseFulfillment(page, 'eat_here');
     await submitAndPay(page, 'counter', 'Tester');
     await expect(page).toHaveURL(/\/kitchen\/status/);
     expect(order.body.p_attribution).toEqual({
       utm_source: 'google', utm_medium: 'organic', utm_campaign: 'google_business_profile',
-      utm_content: 'website', visit_id: visitId,
+      utm_content: 'website', notice_version: 'google-business-v1',
     });
     expect(order.body.p_client_request_id).toBeTruthy();
   });
@@ -2651,6 +2658,7 @@ test.describe('Google Business attribution', () => {
       return route.fulfill({ status: 404, json: { code: 'PGRST202', message: 'Function absent' } });
     });
     await page.goto(`/kitchen?${googleBusinessQuery}&utm_content=menu`);
+    await page.getByRole('button', { name: 'Accetta statistiche' }).click();
     await expect.poll(() => events.length).toBeGreaterThan(0);
     expect(events[0].p_attribution.utm_content).toBe('menu');
     await page.getByRole('button', { name: /^PESI MASSIMI$/i }).click();
@@ -2663,6 +2671,50 @@ test.describe('Google Business attribution', () => {
     expect(order.body).not.toHaveProperty('p_attribution');
     expect(order.body.p_client_request_id).toBe(attributedOrder.p_client_request_id);
   });
+
+  for (const choice of ['reject', 'revoke', 'off', 'expires']) {
+    test(`${choice} keeps the checkout operational without sending an attribution`, async ({ page }) => {
+      const events = await mockGoogleBusinessTracking(page, { enabled: choice !== 'off' });
+      const order = await mockCreateOrderRpc(page, { fulfillmentType: 'eat_here' });
+      const onlinePayment = choice === 'reject'
+        ? await mockOnlinePayment(page, { orderId: 'order-e2e-checkout-mock' })
+        : null;
+      await page.goto(`/kitchen?${googleBusinessQuery}&utm_content=menu`);
+      const accept = page.getByRole('button', { name: 'Accetta statistiche' });
+      if (choice === 'revoke' || choice === 'expires') {
+        await accept.click();
+        await expect.poll(() => events.length).toBe(1);
+        if (choice === 'revoke') {
+          await page.getByRole('button', { name: 'Preferenze privacy' }).click();
+          await page.getByRole('button', { name: 'Rifiuta statistiche' }).click();
+          expect(await page.evaluate(() => sessionStorage.getItem('walbox:statistics-context-v1'))).toBeNull();
+        } else {
+          await page.evaluate(() => {
+            const key = 'walbox:statistics-context-v1';
+            const context = JSON.parse(sessionStorage.getItem(key));
+            sessionStorage.setItem(key, JSON.stringify({ ...context, expires: Date.now() - 1 }));
+          });
+        }
+      } else if (choice === 'reject') {
+        await page.getByRole('button', { name: 'Rifiuta statistiche' }).click();
+        await page.reload();
+        await expect(accept).toHaveCount(0);
+      } else {
+        await expect(accept).toHaveCount(0);
+      }
+      await page.getByRole('button', { name: /^PESI MASSIMI$/i }).click();
+      await page.getByRole('button', { name: /^Aggiungi Pulled Pork, panino/i }).click();
+      await page.getByRole('button', { name: /VAI ALLA CASSA/i }).click();
+      await chooseFulfillment(page, 'eat_here');
+      await submitAndPay(page, onlinePayment ? 'online' : 'counter', 'Tester');
+      await expect(page).toHaveURL(/\/kitchen\/status/);
+      if (onlinePayment) {
+        await expect.poll(() => onlinePayment.checkouts.length).toBe(1);
+      }
+      expect(events.filter((e) => e.p_event === 'begin_checkout')).toEqual([]);
+      expect(order.body).not.toHaveProperty('p_attribution');
+    });
+  }
 
   for (const [label, url] of [
     ['no UTM', '/kitchen'],

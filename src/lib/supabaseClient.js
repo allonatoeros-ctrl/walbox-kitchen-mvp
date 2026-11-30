@@ -41,3 +41,24 @@ export const supabase = isConfigured
         },
       }
     )
+
+// This endpoint receives an anonymous request even after a customer signs in.
+// Use only the same project URL and public key as the operational client.
+export async function callStatisticsRpc(name, payload = {}) {
+  if (!isConfigured) return null;
+  const response = await fetch(`${supabaseUrl}/rest/v1/rpc/${name}`, {
+    method: 'POST',
+    credentials: 'omit',
+    cache: 'no-store',
+    referrerPolicy: 'no-referrer',
+    headers: {
+      apikey: supabaseAnonKey,
+      Authorization: `Bearer ${supabaseAnonKey}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(payload),
+  });
+  return response.ok && response.status !== 204 ? response.json() : null;
+}
+
+export const recordStatisticsEvent = (payload) => callStatisticsRpc('kitchen_google_business_record_event', payload);
