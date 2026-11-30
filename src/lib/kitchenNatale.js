@@ -20,8 +20,7 @@ export const NATALE_SECTIONS = [
 
 export const IMG_BASE = '/assets/kitchen/natale/';
 const IMG = IMG_BASE;
-// Dimensioni reali delle foto prodotto (grande 900x1200, piccola in /s/ 480x640) e della copertina.
-export const PHOTO_SIZE = { width: 480, height: 640 };
+// Dimensioni reali della copertina e della scena dei pacchi.
 export const COVER_PHOTO = { file: 'scena-copertina.webp', width: 960, height: 1200 };
 export const PACKS_SCENE = { file: 'scena-cesto.webp', width: 960, height: 1051 };
 
