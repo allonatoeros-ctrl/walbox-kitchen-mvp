@@ -1487,6 +1487,29 @@ test('F5 T3/T4/T5: Host, X-Forwarded-Host, X-Forwarded-Proto ostili/multipli/mal
   assert.ok(!JSON.stringify(sent[0]).includes('evil'));
 });
 
+test('Natale F2: ordine venue walrus-natale -> redirect alla pagina Natale, descrizione pacco, importo e webhook invariati', async () => {
+  const { res, sent } = await runF5({ order: f4Order({ venue_id: 'walrus-natale' }) });
+  assert.equal(res.statusCode, 200);
+  assert.equal(sent[0].redirect_url, 'https://prod.example.com/kitchen/natale?orderId=ord-f4&sumup=return');
+  assert.equal(sent[0].description, 'Walrus Pub — pacco di Natale ord-f4');
+  assert.equal(sent[0].return_url, 'https://prod.example.com/api/kitchen-sumup-webhook');
+  assert.equal(sent[0].amount, 10);
+  assert.equal(sent[0].checkout_reference, 'att-f4');
+});
+
+test('Natale F2: ordine venue walrus-main -> redirect e descrizione cucina invariati', async () => {
+  const { res, sent } = await runF5({ order: f4Order({ venue_id: 'walrus-main' }) });
+  assert.equal(res.statusCode, 200);
+  assert.equal(sent[0].redirect_url, 'https://prod.example.com/kitchen/status?orderId=ord-f4&sumup=return');
+  assert.equal(sent[0].description, 'Walrus Pub — ordine ord-f4');
+});
+
+test('Natale F2: la lettura ordine chiede venue_id', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(path.join(ROOT, 'api/kitchen-sumup-create-checkout.js'), 'utf8');
+  assert.match(src, /\.select\('id, customer_id, payment_status, total, venue_id'\)/);
+});
+
 test('F5 T6: Production senza VERCEL_PROJECT_PRODUCTION_URL -> fail closed, 0 fetch, 0 mutation', async () => {
   assertFailClosed(await runF5({ env: { VERCEL_PROJECT_PRODUCTION_URL: undefined } }));
 });

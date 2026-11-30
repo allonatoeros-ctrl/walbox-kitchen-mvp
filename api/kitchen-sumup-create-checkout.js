@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { applySumupCheckoutResult } from './_lib/sumupPaymentResolution.js';
 import { recoverSumupProviderRef } from './_lib/sumupProviderRefRecovery.js';
+import { checkoutTargetForOrder } from './_lib/kitchenCheckoutTarget.js';
 
 // S0.5 F7: timeout applicativi sulle fetch SumUp. La lease DB della claim e 20 s: la POST di creazione
 // non deve partire troppo tardi dopo la claim, altrimenti un retry concorrente potrebbe sovrapporsi.
@@ -57,7 +58,7 @@ export default async function handler(req, res) {
 
   const { data: order, error: orderError } = await supabaseAdmin
     .from('kitchen_orders')
-    .select('id, customer_id, payment_status, total')
+    .select('id, customer_id, payment_status, total, venue_id')
     .eq('id', order_id)
     .maybeSingle();
 
@@ -182,6 +183,8 @@ export default async function handler(req, res) {
   }
 
   try {
+    // Natale F2: descrizione e pagina di ritorno dipendono solo dal venue letto dal DB (mai dal client).
+    const target = checkoutTargetForOrder({ origin: productionOrigin, orderId: order_id, venueId: order.venue_id });
     let sumupRes;
     try {
       sumupRes = await fetch('https://api.sumup.com/v0.1/checkouts', {
@@ -195,8 +198,8 @@ export default async function handler(req, res) {
           amount: attempt.amount,
           currency: 'EUR',
           merchant_code: sumupMerchantCode,
-          description: `Walrus Pub — ordine ${order_id}`,
-          redirect_url: `${productionOrigin}/kitchen/status?orderId=${encodeURIComponent(order_id)}&sumup=return`,
+          description: target.description,
+          redirect_url: target.redirectUrl,
           return_url: `${productionOrigin}/api/kitchen-sumup-webhook`,
           hosted_checkout: { enabled: true },
         }),
