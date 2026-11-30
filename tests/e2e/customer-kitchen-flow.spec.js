@@ -152,13 +152,13 @@ async function mockAnonymousSession(page) {
   );
 }
 
-async function mockCreateOrderRpc(page, { fulfillmentType, orderId = 'order-e2e-checkout-mock', orderCode = 'A01', forceStatus = null, total = 13.9 } = {}) {
+async function mockCreateOrderRpc(page, { fulfillmentType, orderId = 'order-e2e-checkout-mock', orderCode = 'A01', forceStatus = null, total = 13.9, rpc = 'kitchen_customer_create_order_v2' } = {}) {
   await mockAnonymousSession(page);
   const sent = { body: null, calls: [] };
   // S5: il cliente crea sempre con la v2. Il mock replica il server: online -> POP con
   // payment_status NULL; banco -> PCP (online_payment_disabled resta false alla creazione).
   // `forceStatus` simula l'idempotenza "vince il primo" (status diverso dalla corsia cliccata).
-  await page.route('**/rest/v1/rpc/kitchen_customer_create_order_v2', async (route) => {
+  await page.route(`**/rest/v1/rpc/${rpc}`, async (route) => {
     sent.body = route.request().postDataJSON();
     sent.calls.push(sent.body);
     const lane = sent.body?.p_payment_lane;
@@ -2583,4 +2583,103 @@ test('61. Ritiro al Walrus: dopo le 22:15 la scelta è spenta con spiegazione', 
   await page.getByRole('button', { name: /VAI ALLA CASSA/i }).click();
   await expect(page.getByTestId('fulfillment-pickup')).toBeDisabled();
   await expect(page.getByTestId('pickup-unavailable')).toContainText('fasce sono finite');
+});
+
+const googleBusinessQuery = 'utm_source=google&utm_medium=organic&utm_campaign=google_business_profile';
+
+async function mockGoogleBusinessTracking(page, { unavailable = false } = {}) {
+  const events = [];
+  await page.route('**/rpc/kitchen_google_business_record_event', async (route) => {
+    events.push(route.request().postDataJSON());
+    await route.fulfill({ status: unavailable ? 503 : 204 });
+  });
+  return events;
+}
+
+test.describe('Google Business attribution', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.route('**/*', (route) => {
+      const url = new URL(route.request().url());
+      if (url.origin === 'http://127.0.0.1:5174') return route.continue();
+      if (url.origin === 'http://127.0.0.1:54321' && route.request().method() === 'GET') {
+        return route.fulfill({ json: [] });
+      }
+      return route.abort();
+    });
+  });
+
+  test('Website entry keeps one visit through navigation and reload and links the order', async ({ page }) => {
+    const events = await mockGoogleBusinessTracking(page);
+    const order = await mockCreateOrderRpc(page, {
+      fulfillmentType: 'eat_here', rpc: 'kitchen_customer_create_attributed_order',
+    });
+
+    await page.goto(`/walrus?${googleBusinessQuery}&utm_content=website`);
+    await expect.poll(() => events.length).toBeGreaterThan(0);
+    const visitId = events[0].p_event_id;
+    await page.getByRole('link', { name: 'APRI WALBOX', exact: true }).click();
+    await expect(page).toHaveURL(/\/kitchen$/);
+    await page.reload();
+    await expect.poll(() => events.filter((e) => e.p_event === 'visit').length).toBeGreaterThanOrEqual(3);
+
+    await page.getByRole('button', { name: /^PESI MASSIMI$/i }).click();
+    await page.getByRole('button', { name: /^Aggiungi Pulled Pork, panino/i }).click();
+    await page.getByRole('button', { name: /VAI ALLA CASSA/i }).click();
+    await expect.poll(() => events.some((e) => e.p_event === 'begin_checkout')).toBe(true);
+    await page.getByRole('button', { name: /Chiudi il sacco/i }).click();
+    await page.getByRole('button', { name: /VAI ALLA CASSA/i }).click();
+    await expect.poll(() => events.filter((e) => e.p_event === 'begin_checkout').length).toBeGreaterThanOrEqual(2);
+    expect(new Set(events.filter((e) => e.p_event === 'begin_checkout').map((e) => e.p_event_id)).size).toBe(1);
+    expect(events.every((e) => e.p_attribution.utm_content === 'website' && e.p_attribution.visit_id === visitId)).toBe(true);
+
+    await chooseFulfillment(page, 'eat_here');
+    await submitAndPay(page, 'counter', 'Tester');
+    await expect(page).toHaveURL(/\/kitchen\/status/);
+    expect(order.body.p_attribution).toEqual({
+      utm_source: 'google', utm_medium: 'organic', utm_campaign: 'google_business_profile',
+      utm_content: 'website', visit_id: visitId,
+    });
+    expect(order.body.p_client_request_id).toBeTruthy();
+  });
+
+  test('Menu entry keeps its own placement and orders still work with analytics unavailable', async ({ page }) => {
+    const events = await mockGoogleBusinessTracking(page, { unavailable: true });
+    const order = await mockCreateOrderRpc(page, { fulfillmentType: 'eat_here' });
+    let attributedOrder;
+    await page.route('**/rpc/kitchen_customer_create_attributed_order', (route) => {
+      attributedOrder = route.request().postDataJSON();
+      return route.fulfill({ status: 404, json: { code: 'PGRST202', message: 'Function absent' } });
+    });
+    await page.goto(`/kitchen?${googleBusinessQuery}&utm_content=menu`);
+    await expect.poll(() => events.length).toBeGreaterThan(0);
+    expect(events[0].p_attribution.utm_content).toBe('menu');
+    await page.getByRole('button', { name: /^PESI MASSIMI$/i }).click();
+    await page.getByRole('button', { name: /^Aggiungi Pulled Pork, panino/i }).click();
+    await page.getByRole('button', { name: /VAI ALLA CASSA/i }).click();
+    await chooseFulfillment(page, 'eat_here');
+    await submitAndPay(page, 'counter', 'Tester');
+    await expect(page).toHaveURL(/\/kitchen\/status/);
+    expect(attributedOrder.p_attribution.utm_content).toBe('menu');
+    expect(order.body).not.toHaveProperty('p_attribution');
+    expect(order.body.p_client_request_id).toBe(attributedOrder.p_client_request_id);
+  });
+
+  for (const [label, url] of [
+    ['no UTM', '/kitchen'],
+    ['invalid UTM', `/kitchen?${googleBusinessQuery}&utm_content=unknown`],
+  ]) {
+    test(`${label} uses the original order path without tracking`, async ({ page }) => {
+      const events = await mockGoogleBusinessTracking(page);
+      const order = await mockCreateOrderRpc(page, { fulfillmentType: 'eat_here' });
+      await page.goto(url);
+      await page.getByRole('button', { name: /^PESI MASSIMI$/i }).click();
+      await page.getByRole('button', { name: /^Aggiungi Pulled Pork, panino/i }).click();
+      await page.getByRole('button', { name: /VAI ALLA CASSA/i }).click();
+      await chooseFulfillment(page, 'eat_here');
+      await submitAndPay(page, 'counter', 'Tester');
+      await expect(page).toHaveURL(/\/kitchen\/status/);
+      expect(events).toEqual([]);
+      expect(order.body).not.toHaveProperty('p_attribution');
+    });
+  }
 });

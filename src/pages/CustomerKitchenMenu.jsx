@@ -15,6 +15,12 @@ import {
   isPickupSlotError,
 } from '../lib/kitchenOnlineLane';
 import { toServerFulfillment } from '../lib/kitchenPickup';
+import {
+  finishGoogleBusinessCheckout,
+  readGoogleBusinessAttribution,
+  trackGoogleBusinessEvent,
+} from '../lib/googleBusinessAttribution';
+import { supabase } from '../lib/supabaseClient';
 import KitchenCategoryTabs from '../components/kitchen/KitchenCategoryTabs';
 import MenuHero from '../components/kitchen/MenuHero';
 import PesiMassimiSection from '../components/kitchen/PesiMassimiSection';
@@ -219,6 +225,12 @@ export default function CustomerKitchenMenu() {
   const [orderItems, setOrderItems] = useState([]);
   const [cartRestored, setCartRestored] = useState(false);
   const [cartOpen, setCartOpen] = useState(false);
+  useEffect(() => {
+    void trackGoogleBusinessEvent(supabase, 'visit');
+  }, []);
+  useEffect(() => {
+    if (cartOpen && orderItems.length > 0) void trackGoogleBusinessEvent(supabase, 'begin_checkout');
+  }, [cartOpen, orderItems.length]);
   // Feedback add-to-cart (2026-09-24): toast breve + pulse del sacco + thumbnail che vola.
   const [addedToast, setAddedToast] = useState(null);
   // Nome del panino appena aggiunto mentre il pannello bevande è aperto; null = pannello chiuso.
@@ -594,7 +606,9 @@ export default function CustomerKitchenMenu() {
     // "ORDINE PRESO" è mostrato solo se addOrder() conferma una persistenza server reale
     // (id/order_code arrivano dalla RPC): se fallisce, il carrello resta intatto per il retry
     // e non viene mai mostrato un ordine fantasma (F02 — Phantom Order).
-    const result = await addOrder(newOrder);
+    const attribution = readGoogleBusinessAttribution();
+    const result = await addOrder(newOrder, attribution);
+    if (result.ok) finishGoogleBusinessCheckout(attribution);
     if (!result.ok) {
       // La cucina puo' essere stata chiusa nel frattempo (race tra apertura pagina e submit): la
       // RPC alza 'kitchen_closed', il messaggio resta specifico invece del generico "riprova".
