@@ -415,3 +415,6 @@ enabled = true
 
 [functions.watchdog-observability]
 verify_jwt = false
+
+[functions.natale-notify-telegram]
+verify_jwt = false
