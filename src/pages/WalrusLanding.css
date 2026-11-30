@@ -181,3 +181,17 @@
 @media(max-width:950px){.wl-instagram-head{grid-template-columns:1fr;gap:27px}.wl-instagram-side{padding:0 0 0 18px}.wl-instagram-gallery{gap:8px}.wl-instagram-tile>span{font-size:23px;left:12px;bottom:13px;right:12px}}
 @media(max-width:680px){.wl-instagram{padding:80px 18px 67px}.wl-instagram h2{font-size:clamp(58px,14vw,92px)}.wl-instagram-handle{font-size:35px}.wl-instagram-side p{font-size:14px}.wl-instagram-gallery{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.wl-instagram-tile:first-child{grid-column:1/-1;aspect-ratio:1.5/1}.wl-instagram-tile>span{font-size:clamp(21px,5vw,29px)}.wl-instagram-footer{align-items:start;flex-direction:column;font-size:23px}}
 @media(prefers-reduced-motion:reduce){.wl-instagram-tile img{transition:none}.wl-instagram-tile:hover img{transform:none}}
+
+
+/* NATALE — fascia promo + sezione */
+.wl-xmas-strip{display:block;background:#b3121f;color:#fff!important;text-align:center;padding:10px 16px;font-family:var(--poster-font-display,'League Gothic',sans-serif);font-size:22px;letter-spacing:.06em;line-height:1.15;position:relative;z-index:6}
+.wl-xmas-strip:hover{background:#c8172a}.wl-xmas-strip b{margin-left:6px}
+.wl-xmas{max-width:1500px;margin:0 auto;display:grid;grid-template-columns:1fr 1fr;gap:clamp(30px,5vw,90px);align-items:center}
+.wl-xmas h2{font-size:clamp(74px,7.5vw,128px);margin:20px 0 26px}
+.wl-xmas-text>p:not(.wl-label){font-size:16px;line-height:1.7;color:#f7dfb5;max-width:520px;font-weight:600}
+.wl-xmas-actions{display:flex;flex-wrap:wrap;gap:12px;margin-top:30px}
+.wl-xmas-pics{position:relative;padding-bottom:40px}
+.wl-xmas-main{display:block;width:78%;height:auto;border-radius:9px;border:1px solid var(--poster-line,#3a2617)}
+.wl-xmas-side{position:absolute;right:0;bottom:0;width:42%;height:auto;border-radius:9px;border:3px solid #b3121f;transform:rotate(4deg);box-shadow:8px 8px 0 rgba(0,0,0,.6)}
+@media(max-width:780px){.wl-xmas{grid-template-columns:1fr}.wl-xmas h2{font-size:clamp(64px,17vw,90px)}.wl-xmas-strip{font-size:18px;padding:9px 12px}}
+@media(max-width:470px){.wl-xmas-actions{flex-direction:column}.wl-xmas-actions .wl-button{width:100%}}

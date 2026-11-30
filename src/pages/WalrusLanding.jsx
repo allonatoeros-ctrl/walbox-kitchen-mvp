@@ -5,6 +5,7 @@ const CONTACT_NUMBER = '+393517892683';
 const PHONE_URL = 'tel:+393517892683';
 const WHATSAPP_URL = 'https://wa.me/393517892683?text=' + encodeURIComponent('Ciao Walrus! Vorrei prenotare un tavolo. Data: __ / Ora: __ / Persone: __');
 const MENU_URL = '/kitchen';
+const NATALE_URL = '/kitchen/natale';
 const INSTAGRAM_URL = 'https://www.instagram.com/thewalruspub_/';
 const MAPS_URL = 'https://maps.google.com/maps?cid=5110122499957378973';
 
@@ -34,6 +35,7 @@ export default function WalrusLanding() {
 
   return <div className="wl" id="inizio">
     <a className="wl-skip" href="#contenuto">Vai al contenuto</a>
+    <a className="wl-xmas-strip" href={NATALE_URL}><span>🎁 NATALE AL WALRUS · I PACCHI SONO ARRIVATI · COMPONI IL TUO <b aria-hidden="true">→</b></span></a>
     <div className="wl-topbar"><span>MELEGNANO, ITALIA</span><span>PANINI SERI. DRINK SERI. PERSONALITÀ DISCUTIBILE.</span><span>THE WALRUS PUB</span></div>
     <header className="wl-header">
       <a href="#inizio" className="wl-logo" aria-label="The Walrus Pub, inizio pagina">
@@ -41,6 +43,7 @@ export default function WalrusLanding() {
         <span>THE WALRUS<span className="wl-red">.</span></span>
       </a>
       <nav className="wl-nav" aria-label="Menu di navigazione">
+        <a href="#natale">Natale</a>
         <a href="#esperienze">Il locale</a>
         <a href="#kitchen">La cucina</a>
         <a href="#instagram">Instagram</a>
@@ -74,6 +77,22 @@ export default function WalrusLanding() {
         <span>FAME VERA <b>✳</b> DRINK SERI <b>✳</b> PERSONALITÀ DISCUTIBILE <b>✳</b> PESI MASSIMI <b>✳</b> </span>
         <span>FAME VERA <b>✳</b> DRINK SERI <b>✳</b> PERSONALITÀ DISCUTIBILE <b>✳</b> PESI MASSIMI <b>✳</b> </span>
       </div></div>
+
+      <section id="natale" className="wl-section wl-xmas" aria-labelledby="wl-xmas-title">
+        <div className="wl-xmas-text">
+          <p className="wl-label">00 / NATALE 2026</p>
+          <h2 id="wl-xmas-title">NATALE<br/><i>AL WALRUS.</i></h2>
+          <p>Pacchi già pronti oppure componi il tuo: panettoni, vini, birre artigianali, salumi. Tu scegli cosa metterci, la scatola ce la mettiamo noi. Poi passi al pub a ritirarlo, che con un pacco così sotto braccio fai la tua figura.</p>
+          <div className="wl-xmas-actions">
+            <a className="wl-button wl-button-primary" href={NATALE_URL}>COMPONI IL TUO PACCO <Arrow/></a>
+            <a className="wl-button wl-button-ghost" href={NATALE_URL}>GUARDA I PACCHI PRONTI <Arrow/></a>
+          </div>
+        </div>
+        <div className="wl-xmas-pics">
+          <img className="wl-xmas-main" src="/assets/kitchen/natale/s/scena-cesto.webp" alt="Cesto natalizio del Walrus pieno di panettoni, vini e specialità" width="960" height="1051" loading="lazy" />
+          <img className="wl-xmas-side" src="/assets/kitchen/natale/s/scena-copertina.webp" alt="Pacco regalo di Natale del Walrus" width="960" height="1200" loading="lazy" />
+        </div>
+      </section>
 
       <section id="esperienze" className="wl-section wl-experiences" aria-labelledby="wl-experiences-title">
         <div className="wl-section-head">
