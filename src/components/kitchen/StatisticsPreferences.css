@@ -1,0 +1,53 @@
+.stats-preferences {
+  padding: .6rem 1rem;
+  color: inherit;
+}
+
+.stats-preferences-link {
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.stats-preferences-card {
+  max-width: 42rem;
+  margin: .5rem 0;
+  padding: 1rem;
+  color: #f8eddb;
+  background: #251d19;
+  border: 1px solid #f8eddb;
+  border-radius: .5rem;
+}
+
+.stats-preferences-card h2,
+.stats-preferences-card p {
+  margin: 0 0 .6rem;
+}
+
+.stats-preferences-card a {
+  color: inherit;
+  text-decoration: underline;
+}
+
+.stats-preferences-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .6rem;
+  margin-top: .7rem;
+}
+
+.stats-preferences-actions button {
+  flex: 1 1 10rem;
+  padding: .5rem;
+  min-height: 44px;
+  background: #f8eddb;
+  border: 1px solid #f8eddb;
+  border-radius: .3rem;
+  color: #251d19;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}

@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { demoKitchenOrders } from '../data/kitchenMockData';
 import { supabase } from '../lib/supabaseClient';
+import { createGoogleBusinessOrder } from '../lib/googleBusinessAttribution';
 import { serviceNightWindow, STAFF_OPERATIONAL_STATUSES } from '../lib/kitchenServiceRules';
 import { isAlreadyPaidOnline, ALREADY_PAID_ONLINE_MESSAGE } from '../lib/kitchenReconciliation';
 
@@ -582,7 +583,7 @@ async function supabaseInsertActionLog({ order_id, action, from_status, to_statu
 // La RPC server è l'unica fonte di verità per id/order_code: nessun fallback locale. Un
 // ordine che non ha superato questa chiamata non esiste per la cucina/staff, quindi non deve
 // mai risultare in un successo silenzioso (F02 — Phantom Order).
-export async function createOrderOnServer(order) {
+export async function createOrderOnServer(order, attribution = null) {
   try {
     let { data: { session } } = await supabase.auth.getSession();
     if (!session) {
@@ -625,9 +626,9 @@ export async function createOrderOnServer(order) {
         p_payment_lane: paymentLane,
         p_client_request_id: clientRequestId ?? crypto.randomUUID(),
       };
-      const { data, error } = pickupSlot
-        ? await supabase.rpc('kitchen_customer_create_order_v3', { ...rpcArgs, p_pickup_slot: pickupSlot })
-        : await supabase.rpc('kitchen_customer_create_order_v2', rpcArgs);
+      const orderRpc = pickupSlot ? 'kitchen_customer_create_order_v3' : 'kitchen_customer_create_order_v2';
+      const args = pickupSlot ? { ...rpcArgs, p_pickup_slot: pickupSlot } : rpcArgs;
+      const { data, error } = await createGoogleBusinessOrder(supabase, orderRpc, args, attribution);
       if (error) throw error;
       if (!data?.id || !data?.order_code || !data?.status) throw new Error('order_creation_invalid_response');
 
@@ -893,8 +894,8 @@ export function useKitchenOrders({ scope = 'staff' } = {}) {
     supabaseInsertActionLog({ order_id: id, action: newStatus, from_status: fromOrder?.status ?? null, to_status: newStatus, created_at: now });
   };
 
-  const addOrder = async (order) => {
-    const result = await createOrderOnServer(order);
+  const addOrder = async (order, attribution = null) => {
+    const result = await createOrderOnServer(order, attribution);
     if (!result.ok) {
       console.warn('[Walbox] Order creation failed — order NOT persisted', result.error);
       return result;

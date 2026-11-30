@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import './WalrusLanding.css';
+import StatisticsPreferences from '../components/kitchen/StatisticsPreferences';
 
 const CONTACT_NUMBER = '+393517892683';
 const PHONE_URL = 'tel:+393517892683';
@@ -49,6 +50,7 @@ export default function WalrusLanding() {
       <a className="wl-header-book" href={WHATSAPP_URL} target="_blank" rel="noopener noreferrer">PRENOTA UN TAVOLO <Arrow /></a>
     </header>
 
+    <StatisticsPreferences />
     <main id="contenuto">
       <section className="wl-hero">
         <div className="wl-hero-photo">

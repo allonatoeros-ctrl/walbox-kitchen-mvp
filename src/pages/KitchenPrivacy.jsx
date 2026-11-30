@@ -1,4 +1,5 @@
 import './KitchenPrivacy.css';
+import StatisticsPreferences from '../components/kitchen/StatisticsPreferences';
 
 // Informativa privacy cliente (GDPR art. 13) — Fase 1 privacy, 2026-10-30. Pagina statica, nessuna
 // chiamata di rete. Dati del titolare (2026-10-31): da Virgilio/Pagine Gialle, email scelta da Eros; nessuna
@@ -55,8 +56,26 @@ export default function KitchenPrivacy() {
           <li>Notifiche push: finché non le disattivi, e comunque al massimo 180 giorni.</li>
         </ul>
 
-        <h2>COOKIE E PROFILAZIONE</h2>
-        <p>Nessun cookie di tracciamento, nessuna pubblicità, nessuna profilazione.</p>
+        <h2>STATISTICHE FACOLTATIVE SU GOOGLE BUSINESS</h2>
+        <p>
+          Se acconsenti, Walbox conta le visite, gli avvii checkout e gli ordini pagati
+          provenienti dai pulsanti Sito e Menu di Google Business, insieme al totale degli
+          ordini attribuiti. La misurazione si attiva solo con il tuo consenso.
+        </p>
+        <p>
+          La scheda del browser conserva la provenienza e indicatori di conteggio fino a
+          24 ore. La preferenza viene ricordata per 180 giorni. Visite e checkout alimentano
+          contatori aggregati. La provenienza, quando associata all'ordine, viene conservata
+          fino a 30 giorni. I riepiloghi mensili pubblicabili dopo la verifica di anonimizzazione
+          sono conservati fino a 24 mesi.
+        </p>
+        <p>
+          La misurazione non assegna un identificativo al visitatore. Puoi rifiutare o
+          revocare il consenso dalle preferenze, continuando a navigare, ordinare e pagare.
+          La revoca interrompe la raccolta futura. Puoi chiedere la rimozione della provenienza
+          ancora associata a un ordine usando il recapito qui sotto.
+        </p>
+        <StatisticsPreferences manageOnly />
 
         <h2>I TUOI DIRITTI</h2>
         <p>
