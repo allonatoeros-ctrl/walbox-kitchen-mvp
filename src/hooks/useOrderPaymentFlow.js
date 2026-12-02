@@ -8,6 +8,16 @@ import {
   getOnlineWindow,
   switchErrorMessage,
 } from '../lib/kitchenOnlineLane';
+import {
+  getRetryDelayMs,
+  venueFromPath,
+  readPendingMarker,
+  writePendingMarker,
+  clearPendingMarker,
+  isMarkerFresh,
+  decideResume,
+  returnUrlFor,
+} from '../lib/sumupReturnRetry';
 
 // Reused across retries for the same order so a re-click before checkout completes doesn't spawn
 // a fresh idempotency key every time (server-side RPC idempotency keys off this same value).
@@ -89,7 +99,47 @@ export async function startSumupCheckout(orderId, amount) {
   });
   const body = await res.json();
   if (!res.ok || !body.hosted_checkout_url) throw new Error(body.error || 'checkout_creation_failed');
+  // Marker "ordine in volo verso SumUp": serve a riportare il cliente al suo ordine se torna col
+  // tasto indietro (vedi `useResumePendingSumup`). Si pulisce a esito definitivo.
+  try {
+    writePendingMarker(localStorage, { orderId, venue: venueFromPath(window.location.pathname) });
+  } catch {
+    // best-effort: senza storage si perde solo il recupero col tasto indietro
+  }
   return { kind: 'redirect', url: body.hosted_checkout_url };
+}
+
+/**
+ * Chi apre la pagina d'ingresso del locale (menu cucina o catalogo Natale) SENZA `?orderId=` ma
+ * con un marker recente di un ordine suo (finestra online ancora aperta) viene portato da solo
+ * alla schermata di ritorno di QUELL'ordine, con `location.replace` (niente modulo da rifare,
+ * niente doppio pagamento, il tasto indietro non crea cicli). Vale anche su `pageshow` da bfcache.
+ * Marker scaduto o di un ordine non posseduto da questo telefono: viene pulito, nessun redirect.
+ * `getOwnedIds` = `getOwnedOrderIds` di useKitchenOrders (passato dal chiamante: niente import pesante qui).
+ */
+export function useResumePendingSumup({ venue, enabled, getOwnedIds }) {
+  useEffect(() => {
+    if (!enabled) return undefined;
+    const check = () => {
+      let decision;
+      try {
+        decision = decideResume({
+          marker: readPendingMarker(localStorage),
+          ownedIds: getOwnedIds(),
+          venue,
+        });
+      } catch {
+        return;
+      }
+      if (decision.action === 'clear') clearPendingMarker(localStorage);
+      if (decision.action === 'redirect') window.location.replace(returnUrlFor(venue, decision.orderId));
+    };
+    const onPageShow = (e) => { if (e.persisted) check(); };
+    check();
+    if (typeof window === 'undefined') return undefined;
+    window.addEventListener('pageshow', onPageShow);
+    return () => window.removeEventListener('pageshow', onPageShow);
+  }, [venue, enabled, getOwnedIds]);
 }
 
 // AC1 (bivio pagamento): la scelta cassa/online deve sopravvivere al refresh della sessione ed è
@@ -250,57 +300,150 @@ export function useOrderPaymentFlow(order, isReturnTarget) {
 
   const reconcileInFlightRef = useRef(false);
   const autoReconcileDoneRef = useRef(false);
+  const retryTimerRef = useRef(null);
+  const retryCountRef = useRef(0);
+  const mountedRef = useRef(true);
+  // Ultimo order/sumup visti: i timer e i listener (registrati una volta sola) non devono leggere closure vecchie.
+  const latestRef = useRef({ order, sumup });
+  useEffect(() => {
+    latestRef.current = { order, sumup };
+  });
 
-  const runReconciliation = async () => {
-    if (!order || reconcileInFlightRef.current) return;
+  const clearRetryTimer = () => {
+    if (retryTimerRef.current) {
+      clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      clearRetryTimer();
+    };
+  }, []);
+
+  // Una sola verifica. Ritorna lo stato risultante, o `null` se ne è già in corso un'altra
+  // (mai richieste parallele). `silent` = tentativo automatico: non passa da 'verifying', così lo
+  // schermo "in verifica" non lampeggia ogni 3 s.
+  const reconcileOnce = async ({ silent = false } = {}) => {
+    const current = latestRef.current.order;
+    if (!current || reconcileInFlightRef.current) return null;
     reconcileInFlightRef.current = true;
-    setSumup({ state: 'verifying', error: null });
+    if (!silent) setSumup({ state: 'verifying', error: null });
+    const finish = (next) => {
+      if (mountedRef.current) setSumup(next);
+      return next.state;
+    };
     try {
       const { data: { session } } = await supabase.auth.getSession();
-      if (!session) {
-        setSumup({ state: 'unknown', error: null });
-        return;
-      }
+      if (!session) return finish({ state: 'unknown', error: null });
       const res = await fetch('/api/kitchen-sumup-reconcile', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${session.access_token}`,
         },
-        body: JSON.stringify({ order_id: order.id }),
+        body: JSON.stringify({ order_id: current.id }),
       });
       const body = await res.json();
-      if (!res.ok) {
-        setSumup({ state: 'unknown', error: null });
-        return;
-      }
+      if (!res.ok) return finish({ state: 'unknown', error: null });
       if (body.outcome === 'confirmed' || body.outcome === 'already_paid') {
-        setSumup({ state: 'confirmed', error: null });
-      } else if (body.outcome === 'failed') {
-        setSumup({ state: 'error', error: 'Il pagamento non è andato a buon fine. Riprova o paga alla cassa.' });
-      } else if (body.outcome === 'pending') {
-        setSumup({ state: 'pending', error: null });
-      } else if (body.outcome === 'no_pending_attempt') {
-        setSumup({ state: 'idle', error: null });
-      } else {
-        setSumup({ state: 'unknown', error: null });
+        return finish({ state: 'confirmed', error: null });
       }
+      if (body.outcome === 'failed') {
+        return finish({ state: 'error', error: 'Il pagamento non è andato a buon fine. Riprova o paga alla cassa.' });
+      }
+      if (body.outcome === 'pending') return finish({ state: 'pending', error: null });
+      if (body.outcome === 'no_pending_attempt') return finish({ state: 'idle', error: null });
+      return finish({ state: 'unknown', error: null });
     } catch (err) {
       console.warn('[Walbox] SumUp reconciliation failed', err);
-      setSumup({ state: 'unknown', error: null });
+      return finish({ state: 'unknown', error: null });
     } finally {
       reconcileInFlightRef.current = false;
     }
   };
+
+  // Ciclo di verifica: una verifica subito, poi (solo su pending/unknown) un tentativo ogni ~3 s
+  // fino al tetto di ~60 s. Dopo il tetto resta il pulsante manuale, che riavvia un ciclo nuovo.
+  const reconcileCycle = async (isRetry = false) => {
+    if (!latestRef.current.order) return;
+    if (!isRetry) {
+      clearRetryTimer();
+      retryCountRef.current = 0;
+    }
+    const result = await reconcileOnce({ silent: isRetry });
+    if (result === null || !mountedRef.current) return;
+    const orderNow = latestRef.current.order;
+    if (result === 'confirmed' || result === 'error' || result === 'idle') {
+      // Esito definitivo: il marker "in volo verso SumUp" ha finito il suo lavoro.
+      try { clearPendingMarker(localStorage, orderNow?.id); } catch { /* best-effort */ }
+      return;
+    }
+    // Ordine nel frattempo pagato/annullato/chiuso: niente altri tentativi.
+    if (orderNow && (orderNow.paymentStatus === 'paid' || orderNow.status === 'cancelled'
+      || orderNow.status === 'delivered' || orderNow.status === STATUS_PA)) return;
+    const delay = getRetryDelayMs(result, retryCountRef.current);
+    if (delay === null) return;
+    retryCountRef.current += 1;
+    clearRetryTimer();
+    retryTimerRef.current = setTimeout(() => {
+      retryTimerRef.current = null;
+      reconcileCycle(true);
+    }, delay);
+    // Nel browser il timer è un numero (nessun unref); in Node (test) non deve tenere vivo il processo.
+    retryTimerRef.current?.unref?.();
+  };
+
+  // `onClick={runReconciliation}` riceve l'evento: va ignorato, il ciclo parte sempre da zero.
+  const runReconciliation = () => reconcileCycle(false);
 
   // AC7 requisito 6: solo l'ordine il cui id combacia con `?orderId=` sul ritorno da SumUp esegue
   // la reconciliation automatica — `isReturnTarget` è deciso una volta sola dal chiamante.
   useEffect(() => {
     if (!order || !isReturnTarget || autoReconcileDoneRef.current) return;
     autoReconcileDoneRef.current = true;
-    runReconciliation();
+    reconcileCycle(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [order?.id]);
+
+  // Marker pulito quando l'ordine è già pagato, annullato, abbandonato o consegnato.
+  const orderDone = !!order && (order.paymentStatus === 'paid' || order.status === 'cancelled'
+    || order.status === 'delivered' || order.status === STATUS_PA);
+  useEffect(() => {
+    if (!orderId || !orderDone) return;
+    try { clearPendingMarker(localStorage, orderId); } catch { /* best-effort */ }
+  }, [orderId, orderDone]);
+
+  // Ritorno in primo piano (visibilitychange -> visible, pageshow da bfcache) di chi era partito
+  // per SumUp PER QUESTO ordine (stato 'redirecting' oppure marker recente dello stesso id):
+  // rilancia verifica + tentativi. Altri ordini montati in parallelo non fanno nulla.
+  useEffect(() => {
+    const resumeIfLeft = () => {
+      const { order: cur, sumup: curSumup } = latestRef.current;
+      if (!cur || document.visibilityState !== 'visible') return;
+      if (cur.paymentStatus === 'paid' || cur.status === 'cancelled' || cur.status === 'delivered' || cur.status === STATUS_PA) return;
+      let leftForSumup = curSumup.state === 'redirecting';
+      if (!leftForSumup) {
+        try {
+          const m = readPendingMarker(localStorage);
+          leftForSumup = !!m && m.orderId === cur.id && isMarkerFresh(m);
+        } catch { /* best-effort */ }
+      }
+      if (leftForSumup) reconcileCycle(false);
+    };
+    const onPageShow = (e) => { if (e.persisted) resumeIfLeft(); };
+    document.addEventListener('visibilitychange', resumeIfLeft);
+    const hasWindow = typeof window !== 'undefined';
+    if (hasWindow) window.addEventListener('pageshow', onPageShow);
+    return () => {
+      document.removeEventListener('visibilitychange', resumeIfLeft);
+      if (hasWindow) window.removeEventListener('pageshow', onPageShow);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return {
     sumup,
