@@ -133,7 +133,7 @@ function PrivacyPanel({ onClose }) {
           <p><b>Quali dati.</b> Nome, numero di telefono, biglietto regalo (se lo scrivi) e contenuto del tuo ordine.</p>
           <p><b>Perché.</b> Per preparare il pacco e contattarti su WhatsApp per il ritiro.</p>
           <p><b>Pagamento.</b> Lo gestisce SumUp. Il locale non vede i dati della tua carta.</p>
-          <p><b>Chi li vede.</b> Il nome e il biglietto regalo arrivano anche allo staff che prepara i pacchi, con un messaggio Telegram interno. Il telefono no.</p>
+          <p><b>Chi li vede.</b> Il nome, il biglietto regalo e il telefono arrivano anche allo staff che prepara i pacchi, con un messaggio Telegram interno, solo per scriverti su WhatsApp per il ritiro.</p>
           <p><b>Quanto li teniamo.</b> Telefono e biglietto regalo vengono cancellati in automatico dopo 30 giorni dall'ordine.</p>
           <p><b>Fornitori.</b> Per far funzionare il servizio ci appoggiamo a Supabase (database), Vercel (hosting del sito), SumUp (pagamenti) e Telegram (avviso interno allo staff). Non vendiamo i tuoi dati.</p>
           <p><b>Richieste.</b> Per vedere, correggere o far cancellare i tuoi dati scrivi a <a href={`mailto:${PRIVACY_EMAIL}`}>{PRIVACY_EMAIL}</a> indicando il codice ordine e il nome usato. Puoi anche fare reclamo al Garante per la protezione dei dati personali: <a href="https://www.garanteprivacy.it" target="_blank" rel="noopener noreferrer">garanteprivacy.it</a>.</p>
