@@ -3,6 +3,7 @@ import './NataleOrder.css';
 import { supabase } from '../lib/supabaseClient';
 import { mapSupabaseOrder, rememberOwnedOrderId, getOwnedOrderIds } from '../hooks/useKitchenOrders';
 import { startSumupCheckout, useOrderPaymentFlow, useResumePendingSumup } from '../hooks/useOrderPaymentFlow';
+import { shouldLeaveAfterCheck, clearAbandonedAttempt } from '../lib/sumupReturnRetry';
 import { getOnlineWindow, STATUS_PA, STATUS_POP } from '../lib/kitchenOnlineLane';
 import {
   getDemoCatalogRows,
@@ -159,7 +160,7 @@ function ConfirmedView({ code, phone, gift = false }) {
   );
 }
 
-function FailedView({ title, children, primary, secondary, testId = 'natale-failed' }) {
+function FailedView({ title, children, primary, secondary, tertiary, testId = 'natale-failed' }) {
   return (
     <StatePoster
       icon="⚠️"
@@ -173,6 +174,18 @@ function FailedView({ title, children, primary, secondary, testId = 'natale-fail
           {secondary ? (
             <button type="button" className="nv-btn nv-btn-ghost" onClick={secondary.onClick}>{secondary.label}</button>
           ) : null}
+          {tertiary ? (
+            <button
+              type="button"
+              className="nv-btn nv-btn-ghost"
+              data-testid={tertiary.testId}
+              disabled={tertiary.disabled}
+              onClick={tertiary.onClick}
+              style={{ fontSize: '0.85em', opacity: 0.8 }}
+            >
+              {tertiary.label}
+            </button>
+          ) : null}
         </>
       )}
     >
@@ -182,6 +195,9 @@ function FailedView({ title, children, primary, secondary, testId = 'natale-fail
 }
 
 const redoPack = () => window.location.assign(ROUTE);
+// Uscita volontaria dalla verifica: replace, cosi' il tasto indietro non riporta alla schermata di verifica.
+const leaveToPack = () => window.location.replace(ROUTE);
+const LEAVE_FALLBACK_MS = 15000;
 
 /* ───────────── ritorno da SumUp ───────────── */
 
@@ -196,6 +212,46 @@ function ReturnPanel({ order, orderId }) {
   useEffect(() => {
     if (confirmed) clearStoredCart(store());
   }, [confirmed]);
+
+  // "Non ho pagato, torna al pacco": una verifica, poi si esce solo se NON risulta pagato.
+  const [leaving, setLeaving] = useState(false);
+  const leaveDoneRef = useRef(false);
+  const sawVerifyingRef = useRef(false);
+  const stateRef = useRef(sumup.state);
+  useEffect(() => {
+    stateRef.current = confirmed ? 'confirmed' : sumup.state;
+  });
+  const leaveNow = useCallback(() => {
+    if (leaveDoneRef.current || !shouldLeaveAfterCheck(stateRef.current)) return;
+    leaveDoneRef.current = true;
+    let sess = null;
+    try { sess = window.sessionStorage; } catch { /* storage non disponibile */ }
+    try {
+      clearAbandonedAttempt({ local: window.localStorage, session: sess || { removeItem() {} }, orderId });
+    } catch { /* best-effort */ }
+    leaveToPack();
+  }, [orderId]);
+  const handleLeave = () => {
+    if (leaving) return;
+    setLeaving(true);
+    runReconciliation();
+  };
+  // Esito della verifica: da 'verifying' a un altro stato. Se confermato non si esce.
+  useEffect(() => {
+    if (!leaving) return;
+    if (sumup.state === 'verifying') return;
+    // Stato non-verifying subito dopo il tocco = verifica gia' in corso altrove: ci pensa il fallback.
+    if (sawVerifyingRef.current) leaveNow();
+  }, [leaving, sumup.state, leaveNow]);
+  useEffect(() => {
+    if (leaving && sumup.state === 'verifying') sawVerifyingRef.current = true;
+  }, [leaving, sumup.state]);
+  // Rete lenta o verifica gia' in volo: dopo un tetto si esce comunque, se non pagato.
+  useEffect(() => {
+    if (!leaving) return undefined;
+    const t = setTimeout(leaveNow, LEAVE_FALLBACK_MS);
+    return () => clearTimeout(t);
+  }, [leaving, leaveNow]);
 
   if (confirmed) return <ConfirmedView code={order.orderCode} phone={phone} gift={gift} />;
   if (['verifying', 'loading', 'redirecting'].includes(sumup.state)) {
@@ -224,6 +280,7 @@ function ReturnPanel({ order, orderId }) {
         testId="natale-pending"
         primary={{ label: 'Verifica di nuovo', onClick: runReconciliation }}
         secondary={{ label: 'Riprova a pagare', onClick: handlePaySumup }}
+        tertiary={{ label: 'Non ho pagato, torna al pacco', onClick: handleLeave, disabled: leaving, testId: 'natale-leave' }}
       >
         <p>Non vediamo ancora la conferma da SumUp. Se hai già pagato, aspetta qualche secondo e verifica di nuovo.</p>
       </FailedView>

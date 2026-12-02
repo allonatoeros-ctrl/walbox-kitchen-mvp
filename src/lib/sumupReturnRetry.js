@@ -98,3 +98,28 @@ export function returnUrlFor(venue, orderId) {
   const base = venue === VENUE_NATALE ? '/kitchen/natale' : '/kitchen/status';
   return `${base}?orderId=${encodeURIComponent(orderId)}&sumup=return`;
 }
+
+// ─── uscita volontaria dalla verifica ("Non ho pagato, torna al pacco") ──────────────────────
+
+/** Prefisso della chiave di idempotenza del pagamento (sessionStorage), vedi useOrderPaymentFlow. */
+export const IDEMPOTENCY_KEY_PREFIX = 'walbox_sumup_idem_';
+
+/**
+ * Dopo la verifica fatta al tocco di "Non ho pagato": si esce solo se NON risulta pagato.
+ * `confirmed` = pagato (resta la conferma), `verifying` = verifica ancora in corso (si aspetta).
+ * Qualsiasi altro esito (pending/unknown/error/idle) = si esce.
+ */
+export function shouldLeaveAfterCheck(state) {
+  return state !== 'confirmed' && state !== 'verifying';
+}
+
+/** Ripulisce marker e chiave di idempotenza dell'ordine abbandonato: il prossimo pagamento parte pulito. */
+export function clearAbandonedAttempt({ local, session, orderId }) {
+  clearPendingMarker(local, orderId);
+  if (!orderId) return;
+  try {
+    session.removeItem(`${IDEMPOTENCY_KEY_PREFIX}${orderId}`);
+  } catch {
+    // best-effort
+  }
+}
