@@ -3,6 +3,7 @@ import './KitchenPrivacy.css';
 // Informativa privacy cliente (GDPR art. 13) — Fase 1 privacy, 2026-10-30. Pagina statica, nessuna
 // chiamata di rete. Dati del titolare (2026-10-31): da Virgilio/Pagine Gialle, email scelta da Eros; nessuna
 // visura. Testo da far rivedere a un consulente privacy prima della pubblicazione definitiva.
+// 2026-12-02 (F3): aggiunti pacchi di Natale, Telegram, trasferimenti fuori UE e portabilità.
 const PRIVACY_EMAIL = 'thewalrus.melegnano@gmail.com';
 const EmailLink = () => <a href={`mailto:${PRIVACY_EMAIL}`}>{PRIVACY_EMAIL}</a>;
 
@@ -12,7 +13,7 @@ export default function KitchenPrivacy() {
       <div className="kpv-wrap">
         <a className="kpv-back" href="/kitchen">← Torna al menu</a>
         <h1>INFORMATIVA PRIVACY</h1>
-        <p className="kpv-updated">Ordini dal telefono · The Walrus Pub · aggiornata al 30 ottobre 2026</p>
+        <p className="kpv-updated">Ordini dal telefono · The Walrus Pub · aggiornata al 2 dicembre 2026</p>
 
         <h2>CHI TRATTA I TUOI DATI</h2>
         <p>
@@ -32,6 +33,14 @@ export default function KitchenPrivacy() {
           <li><strong>Memoria del browser</strong> (localStorage): ricorda il tuo carrello e i tuoi ordini su questo telefono. Non è un cookie di tracciamento.</li>
         </ul>
 
+        <h2>PACCHI DI NATALE</h2>
+        <p>
+          Se ordini un pacco di Natale ci dai anche il <strong>numero di telefono</strong> e, se vuoi, un
+          <strong> biglietto regalo</strong>. Li usiamo solo per preparare il pacco e scriverti su WhatsApp per il
+          ritiro. Nome, telefono e biglietto arrivano allo staff che prepara i pacchi con un messaggio Telegram
+          interno. Nome, telefono e biglietto vengono cancellati in automatico dopo 30 giorni dall'ordine.
+        </p>
+
         <h2>PERCHÉ E CON QUALE BASE</h2>
         <ul>
           <li>Prendere e preparare il tuo ordine, e farti pagare: esecuzione del servizio che chiedi (contratto).</li>
@@ -44,24 +53,34 @@ export default function KitchenPrivacy() {
         <h2>CHI RICEVE I DATI</h2>
         <p>
           Per far funzionare il servizio ci appoggiamo a fornitori che trattano i dati per nostro conto:
-          Supabase (database e accesso), Vercel (hosting del sito) e SumUp (pagamenti). Il personale del
-          locale vede ordini, nomi e note per prepararli. Non vendiamo i tuoi dati.
+          Supabase (database e accesso), Vercel (hosting del sito), SumUp (pagamenti) e, solo per i pacchi di
+          Natale, Telegram (avviso interno allo staff). Il personale del locale vede ordini, nomi e note per
+          prepararli. Non vendiamo i tuoi dati.
+        </p>
+        <p>
+          Alcuni fornitori possono trattare i dati anche fuori dall'Unione Europea (per esempio negli Stati
+          Uniti): in quel caso il trasferimento avviene con le garanzie previste dal GDPR (decisione di
+          adeguatezza o clausole contrattuali standard).
         </p>
 
         <h2>PER QUANTO TEMPO</h2>
         <ul>
           <li>Nickname e note: 30 giorni.</li>
+          <li>Pacchi di Natale: telefono e biglietto regalo, 30 giorni.</li>
           <li>Dati contabili dei pagamenti: secondo la legge (10 anni), nei sistemi fiscali del locale.</li>
           <li>Notifiche push: finché non le disattivi, e comunque al massimo 180 giorni.</li>
         </ul>
 
         <h2>COOKIE E PROFILAZIONE</h2>
-        <p>Nessun cookie di tracciamento, nessuna pubblicità, nessuna profilazione.</p>
+        <p>
+          Nessun cookie di tracciamento, nessuna pubblicità, nessuna profilazione. Usiamo solo la memoria
+          tecnica del browser descritta sopra, necessaria per far funzionare l'ordine.
+        </p>
 
         <h2>I TUOI DIRITTI</h2>
         <p>
-          Puoi chiedere di accedere ai tuoi dati, correggerli, cancellarli, limitarne l'uso o opporti, e
-          ritirare il consenso alle notifiche. Scrivi a <EmailLink /> indicando
+          Puoi chiedere di accedere ai tuoi dati, correggerli, cancellarli, limitarne l'uso, opporti,
+          riceverli in un formato leggibile (portabilità) e ritirare il consenso alle notifiche. Scrivi a <EmailLink /> indicando
           il codice ordine e il nome usato. Se pensi che i tuoi dati non siano trattati correttamente puoi
           fare reclamo al Garante per la protezione dei dati personali: <a href="https://www.garanteprivacy.it" target="_blank" rel="noopener noreferrer">garanteprivacy.it</a>.
         </p>
