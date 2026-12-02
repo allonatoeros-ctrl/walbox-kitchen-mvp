@@ -86,6 +86,7 @@
 }
 .nstaff-btn.primary { background: var(--n-yellow); color: var(--n-on-yellow); }
 .nstaff-btn.ghost { background: transparent; color: var(--n-yellow); }
+.nstaff-btn.danger { background: transparent; color: #ff8a70; border-color: #ff8a70; }
 .nstaff-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .nstaff-inline { background: none; border: 0; color: inherit; text-decoration: underline; font-weight: 800; cursor: pointer; padding: 0; }
 
@@ -97,10 +98,14 @@
 .nstaff-list { list-style: none; margin: 0; padding: 0 16px; display: grid; gap: 10px; }
 .nstaff-card { background: var(--n-panel); border: 2px solid var(--n-line); border-radius: 12px; padding: 12px; display: grid; gap: 8px; }
 .nstaff-card.is-done { opacity: 0.7; }
+.nstaff-card.is-refunded { opacity: 0.75; border-color: var(--n-brick); }
+.nstaff-card-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+.nstaff-ok { margin: 8px 16px; padding: 10px 12px; border-radius: 10px; border: 1px solid #4caf6a; background: rgba(76, 175, 106, 0.18); font-size: 14px; font-weight: 600; }
 .nstaff-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; flex-wrap: wrap; }
 .nstaff-name { font-family: var(--n-display); font-size: 28px; line-height: 1; letter-spacing: 0.02em; text-transform: uppercase; overflow-wrap: anywhere; }
 .nstaff-pill { font-size: 11px; font-weight: 900; letter-spacing: 0.08em; text-transform: uppercase; padding: 5px 9px; border-radius: 999px; }
 .nstaff-pill.todo { background: var(--n-yellow); color: var(--n-on-yellow); }
+.nstaff-pill.refunded { background: #4a1f17; color: #ff8a70; }
 .nstaff-pill.done { background: #1f3a29; color: #8fe0a5; }
 .nstaff-phone { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-weight: 700; }
 .nstaff-phone-num { color: var(--n-muted); margin-right: 4px; }

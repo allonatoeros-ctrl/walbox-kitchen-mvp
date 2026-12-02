@@ -4,6 +4,7 @@ import './NataleStaff.css';
 import { supabase } from '../lib/supabaseClient';
 import { getStaffSession, onAuthStateChange, isKitchenStaff } from '../lib/supabaseAuth';
 import { formatCents } from '../lib/kitchenNatale';
+import { refundOrder } from '../hooks/useKitchenOrders';
 import {
   FILTERS,
   NATALE_STAFF_VENUE_ID as VENUE,
@@ -13,6 +14,7 @@ import {
   formatPhoneDisplay,
   getDemoStaffRows,
   mapStaffError,
+  refundConfirmText,
   sortStaffOrders,
   telLink,
   whatsappLink,
@@ -46,16 +48,17 @@ function formatWhen(iso) {
   return d.toLocaleString('it-IT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 }
 
-function OrderCard({ order, busy, onToggle }) {
+function OrderCard({ order, busy, onToggle, askingRefund, refundBusy, refundLocked, onAskRefund, onCancelRefund, onConfirmRefund }) {
   const done = !!order.pickedUpAt;
+  const refunded = !!order.refunded;
   const tel = telLink(order.phone);
   const wa = whatsappLink(order.phone);
   return (
-    <li className={`nstaff-card${done ? ' is-done' : ''}`}>
+    <li className={`nstaff-card${refunded ? ' is-refunded' : done ? ' is-done' : ''}`}>
       <div className="nstaff-card-head">
         <h3 className="nstaff-name">{order.name}</h3>
-        <span className={`nstaff-pill ${done ? 'done' : 'todo'}`}>
-          {done ? `Ritirato · ${formatWhen(order.pickedUpAt)}` : 'Da ritirare'}
+        <span className={`nstaff-pill ${refunded ? 'refunded' : done ? 'done' : 'todo'}`}>
+          {refunded ? 'Rimborsato' : done ? `Ritirato · ${formatWhen(order.pickedUpAt)}` : 'Da ritirare'}
         </span>
       </div>
       <div className="nstaff-phone">
@@ -88,15 +91,42 @@ function OrderCard({ order, busy, onToggle }) {
           <strong className="nstaff-total">{formatCents(order.totalCents)}</strong>
           <span>Ordinato {formatWhen(order.createdAt)}</span>
         </div>
-        <button
-          type="button"
-          className={`nstaff-btn ${done ? 'ghost' : 'primary'}`}
-          disabled={busy}
-          onClick={() => onToggle(order, !done)}
-        >
-          {busy ? 'Un attimo…' : done ? 'Annulla ritirato' : 'Segna ritirato'}
-        </button>
+        {!refunded && (
+          <div className="nstaff-card-btns">
+            <button
+              type="button"
+              className={`nstaff-btn ${done ? 'ghost' : 'primary'}`}
+              disabled={busy || refundBusy}
+              onClick={() => onToggle(order, !done)}
+            >
+              {busy ? 'Un attimo…' : done ? 'Annulla ritirato' : 'Segna ritirato'}
+            </button>
+            {!askingRefund && (
+              <button
+                type="button"
+                className="nstaff-btn danger"
+                disabled={busy || refundLocked}
+                onClick={() => onAskRefund(order.id)}
+              >
+                Rimborsa
+              </button>
+            )}
+          </div>
+        )}
       </div>
+      {!refunded && askingRefund && (
+        <div className="nstaff-confirm" role="alertdialog" aria-label={`Conferma rimborso di ${order.name}`}>
+          <p>{refundBusy ? 'Rimborso in corso…' : refundConfirmText(order)}</p>
+          <div className="nstaff-confirm-btns">
+            <button type="button" className="nstaff-btn danger" disabled={refundBusy} onClick={() => onConfirmRefund(order)}>
+              {refundBusy ? 'Rimborso in corso…' : 'Sì, rimborsa'}
+            </button>
+            <button type="button" className="nstaff-btn ghost" disabled={refundBusy} onClick={onCancelRefund}>
+              No
+            </button>
+          </div>
+        </div>
+      )}
     </li>
   );
 }
@@ -121,6 +151,9 @@ export default function NataleStaff() {
   const [toggleError, setToggleError] = useState(null);
   const [busyId, setBusyId] = useState(null);
   const [actionError, setActionError] = useState(null);
+  const [refundAskId, setRefundAskId] = useState(null);
+  const [refundBusyId, setRefundBusyId] = useState(null);
+  const [refundMsg, setRefundMsg] = useState(null);
   const [filter, setFilter] = useState('toPickup');
   const [query, setQuery] = useState('');
   const [refreshing, setRefreshing] = useState(false);
@@ -165,7 +198,7 @@ export default function NataleStaff() {
           .from('kitchen_orders')
           .select('*, kitchen_order_items(*)')
           .eq('venue_id', VENUE)
-          .eq('payment_status', 'paid')
+          .in('payment_status', ['paid', 'refunded'])
           .order('created_at', { ascending: true }),
         supabase.from('kitchen_natale_pickups').select('order_id, phone, gift_note, picked_up_at').eq('venue_id', VENUE),
         supabase.from('kitchen_service_state').select('is_open').eq('venue_id', VENUE).maybeSingle(),
@@ -246,6 +279,40 @@ export default function NataleStaff() {
       if (mounted.current) setActionError(mapStaffError(err));
     } finally {
       if (mounted.current) setBusyId(null);
+    }
+  };
+
+  const handleRefund = async (order) => {
+    if (refundBusyId) return;
+    setActionError(null);
+    setRefundMsg(null);
+    setRefundBusyId(order.id);
+    try {
+      if (DEV_DEMO && demo) {
+        setOrders((prev) => prev.map((o) => (o.id === order.id ? { ...o, refunded: true } : o)));
+        setRefundMsg('Rimborso completato');
+        setRefundAskId(null);
+        return;
+      }
+      const res = await refundOrder(order.id, 'natale_staff_refund');
+      if (!res?.ok) {
+        if (mounted.current) setActionError(res?.message || 'Rimborso non riuscito. Riprova.');
+        // Errore non ripetibile da qui (es. transazione originale non trovata): chiudi la conferma.
+        if (mounted.current && res?.canRetry === false) setRefundAskId(null);
+      } else if (res.readyToCancel && !res.syncMismatch) {
+        if (mounted.current) setRefundMsg(res.message || 'Rimborso completato');
+        if (mounted.current) setRefundAskId(null);
+      } else if (mounted.current) {
+        // Rimborso registrato ma stato non allineato: avviso, la lista si ricarica comunque.
+        setActionError(res.message || 'Rimborso registrato, ma lo stato non risulta aggiornato. Controlla.');
+        setRefundAskId(null);
+      }
+      await load();
+    } catch (err) {
+      console.warn('[Walbox] natale refund failed', err);
+      if (mounted.current) setActionError('Rimborso non riuscito. Controlla la connessione e riprova.');
+    } finally {
+      if (mounted.current) setRefundBusyId(null);
     }
   };
 
@@ -333,6 +400,7 @@ export default function NataleStaff() {
         <div><strong>{counters.toPickup}</strong><span>Da ritirare</span></div>
         <div><strong>{counters.pickedUp}</strong><span>Ritirati</span></div>
         <div><strong>{formatCents(counters.revenueCents)}</strong><span>Incasso</span></div>
+        {counters.refunded > 0 && <div><strong>{counters.refunded}</strong><span>Rimborsati</span></div>}
       </section>
 
       <section className="nstaff-tools">
@@ -368,6 +436,7 @@ export default function NataleStaff() {
 
       {loadError && <p className="nstaff-error" role="alert">{loadError} <button type="button" className="nstaff-inline" onClick={handleRefresh}>Riprova</button></p>}
       {actionError && <p className="nstaff-error" role="alert">{actionError}</p>}
+      {refundMsg && <p className="nstaff-ok" role="status">{refundMsg}</p>}
 
       {!loaded && !loadError && <p className="nstaff-note">Carico gli ordini…</p>}
       {loaded && visible.length === 0 && (
@@ -378,7 +447,18 @@ export default function NataleStaff() {
       {visible.length > 0 && (
         <ul className="nstaff-list">
           {visible.map((o) => (
-            <OrderCard key={o.id} order={o} busy={busyId === o.id} onToggle={handleToggleOrder} />
+            <OrderCard
+              key={o.id}
+              order={o}
+              busy={busyId === o.id}
+              onToggle={handleToggleOrder}
+              askingRefund={refundAskId === o.id}
+              refundBusy={refundBusyId === o.id}
+              refundLocked={!!refundBusyId}
+              onAskRefund={(id) => { setRefundMsg(null); setActionError(null); setRefundAskId(id); }}
+              onCancelRefund={() => setRefundAskId(null)}
+              onConfirmRefund={handleRefund}
+            />
           ))}
         </ul>
       )}
