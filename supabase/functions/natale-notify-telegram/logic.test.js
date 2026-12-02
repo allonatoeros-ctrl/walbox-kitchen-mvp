@@ -5,6 +5,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   isNotifiableOrder, formatEuro, buildMessage, buildTelegramUrl, sendTelegramMessage, buildLogLine,
+  parseNotifyEvent, isRefundNotifiableOrder, buildRefundMessage, buildWhatsappText, buildWhatsappButton,
+  sendWithButtonFallback,
 } from './logic.js';
 
 const order = { id: 'order-1', order_code: 'A12', venue_id: 'walrus-natale', nickname: 'Mario Rossi', total: 40.5, status: 'received', payment_status: 'paid' };
@@ -101,7 +103,8 @@ test('timeout: abort -> telegram_timeout', async () => {
 
 test('log: solo chiavi whitelisted', () => {
   const l = buildLogLine({ orderId: 'o', result: 'sent', token: 'T', text: 'x' });
-  assert.deepEqual(Object.keys(l).sort(), ['error_code', 'event_type', 'order_id', 'result', 'timestamp']);
+  assert.deepEqual(Object.keys(l).sort(), ['error_code', 'event', 'event_type', 'order_id', 'result', 'timestamp']);
+  assert.equal(buildLogLine({ orderId: 'o', event: 'refunded', result: 'sent' }).event, 'refunded');
 });
 
 test('index.ts: auth come ready-push, niente log di token/URL Telegram, nessuna scrittura DB', () => {
@@ -112,5 +115,98 @@ test('index.ts: auth come ready-push, niente log di token/URL Telegram, nessuna 
   assert.match(src, /status: 401/);
   assert.doesNotMatch(src, /\.(insert|update|delete|upsert)\(/);
   assert.doesNotMatch(src, /console\.(log|error|warn)\([^)]*(TOKEN|url)/i);
-  assert.doesNotMatch(src, /phone/);
+  // Il telefono si legge solo per il tasto WhatsApp: mai nei log e mai nel testo del messaggio.
+  assert.match(src, /buildWhatsappButton\(\{ order, phone: pickup\?\.phone \?\? null \}\)/);
+  assert.doesNotMatch(src, /buildLogLine\([^)]*phone/);
+  assert.doesNotMatch(src, /log\([^)]*phone/);
+  assert.doesNotMatch(src, /buildMessage\([^)]*phone/);
+});
+
+test('evento: assente = paid (trigger v1), refunded riconosciuto, valori strani = null', () => {
+  assert.equal(parseNotifyEvent(undefined), 'paid');
+  assert.equal(parseNotifyEvent(null), 'paid');
+  assert.equal(parseNotifyEvent('paid'), 'paid');
+  assert.equal(parseNotifyEvent('refunded'), 'refunded');
+  assert.equal(parseNotifyEvent('cancelled'), null);
+  assert.equal(parseNotifyEvent(1), null);
+});
+
+test('rimborso notificabile solo se natale e refunded (anche se annullato)', () => {
+  const r = { ...order, payment_status: 'refunded' };
+  assert.equal(isRefundNotifiableOrder(r), true);
+  assert.equal(isRefundNotifiableOrder({ ...r, status: 'cancelled' }), true);
+  assert.equal(isRefundNotifiableOrder({ ...r, venue_id: 'walrus-main' }), false);
+  assert.equal(isRefundNotifiableOrder(order), false);
+  assert.equal(isRefundNotifiableOrder(null), false);
+  // un rimborsato non deve mai produrre il messaggio "nuovo pacco"
+  assert.equal(isNotifiableOrder(r), false);
+});
+
+test('messaggio rimborso: info chiave all inizio, stesso #CODICE, nessun telefono', () => {
+  const t = buildRefundMessage({ order: { ...order, payment_status: 'refunded', phone: '+393331234567' } });
+  assert.equal(t, '❌ Pacco rimborsato #A12 — Mario Rossi\nImporto € 40,50');
+  assert.doesNotMatch(t, /333/);
+  assert.match(buildRefundMessage({ order: { id: 'uuid-1', total: 5 } }), /^❌ Pacco rimborsato #uuid-1 — cliente/);
+});
+
+test('tasto WhatsApp: wa.me sul numero con testo pronto e #CODICE', () => {
+  const m = buildWhatsappButton({ order, phone: '+393331234567' });
+  assert.equal(m.inline_keyboard.length, 1);
+  const [btn] = m.inline_keyboard[0];
+  assert.equal(btn.text, '💬 Scrivi a Mario Rossi su WhatsApp');
+  assert.ok(btn.url.startsWith('https://wa.me/393331234567?text='));
+  const text = decodeURIComponent(btn.url.split('?text=')[1]);
+  assert.equal(text, buildWhatsappText({ order }));
+  assert.match(text, /^Ciao Mario Rossi, il tuo pacco di Natale #A12 /);
+});
+
+test('tasto WhatsApp: niente tasto senza telefono valido; nome lungo accorciato', () => {
+  for (const phone of [null, undefined, '', '3331234567', '+39 333', 'abc']) {
+    assert.equal(buildWhatsappButton({ order, phone }), null);
+  }
+  const m = buildWhatsappButton({ order: { ...order, nickname: 'Bartolomeo Massimiliano Rossi' }, phone: '+393331234567' });
+  assert.equal(m.inline_keyboard[0][0].text, '💬 Scrivi a Bartolomeo Massimil… su WhatsApp');
+  // caratteri speciali nel nome restano dentro il parametro text (nessun parametro extra nell'URL)
+  const s = buildWhatsappButton({ order: { ...order, nickname: 'A&b=c?#' }, phone: '+393331234567' });
+  assert.equal(s.inline_keyboard[0][0].url.split('?').length, 2);
+  assert.doesNotMatch(s.inline_keyboard[0][0].url.split('?text=')[1], /[&=?#]/);
+});
+
+test('invio con tasto: reply_markup nel body solo se presente', async () => {
+  const calls = [];
+  const fetchImpl = async (url, init) => { calls.push(JSON.parse(init.body)); return { ok: true, status: 200 }; };
+  const env = { TELEGRAM_BOT_TOKEN: 'T', TELEGRAM_CHAT_ID: '1' };
+  const markup = buildWhatsappButton({ order, phone: '+393331234567' });
+  await sendTelegramMessage({ fetchImpl, env, text: 'x', replyMarkup: markup });
+  await sendTelegramMessage({ fetchImpl, env, text: 'x' });
+  assert.deepEqual(calls[0].reply_markup, markup);
+  assert.equal('reply_markup' in calls[1], false);
+});
+
+test('fallback: 400 col tasto -> UN nuovo invio senza tasto; altri errori nessun nuovo invio', async () => {
+  const env = { TELEGRAM_BOT_TOKEN: 'T', TELEGRAM_CHAT_ID: '1' };
+  const markup = buildWhatsappButton({ order, phone: '+393331234567' });
+  const bodies = [];
+  const r = await sendWithButtonFallback({
+    fetchImpl: async (u, init) => { const b = JSON.parse(init.body); bodies.push(b); return b.reply_markup ? { ok: false, status: 400 } : { ok: true, status: 200 }; },
+    env, text: 'x', replyMarkup: markup,
+  });
+  assert.deepEqual(r, { ok: true, errorCode: null, withoutButton: true });
+  assert.equal(bodies.length, 2);
+  assert.equal('reply_markup' in bodies[1], false);
+
+  let n = 0;
+  const r500 = await sendWithButtonFallback({ fetchImpl: async () => { n += 1; return { ok: false, status: 500 }; }, env, text: 'x', replyMarkup: markup });
+  assert.equal(r500.ok, false);
+  assert.equal(n, 1);
+
+  let m = 0;
+  const rNoBtn = await sendWithButtonFallback({ fetchImpl: async () => { m += 1; return { ok: false, status: 400 }; }, env, text: 'x', replyMarkup: null });
+  assert.equal(rNoBtn.errorCode, 'telegram_http_400');
+  assert.equal(m, 1);
+
+  let k = 0;
+  const rOk = await sendWithButtonFallback({ fetchImpl: async () => { k += 1; return { ok: true, status: 200 }; }, env, text: 'x', replyMarkup: markup });
+  assert.deepEqual(rOk, { ok: true, errorCode: null, withoutButton: false });
+  assert.equal(k, 1);
 });
