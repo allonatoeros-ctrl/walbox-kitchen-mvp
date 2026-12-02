@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   buildStaffOrders,
   normalizeStaffGiftNote,
+  FILTERS,
+  refundConfirmText,
   computeCounters,
   filterOrders,
   formatPhoneDisplay,
@@ -117,8 +119,8 @@ test('contatori: pagati, da ritirare, ritirati, incasso', () => {
     [row({ id: 'A', total: 10.1 }), row({ id: 'B', total: 20.2 }), row({ id: 'X', payment_status: 'pending', total: 99 })],
     [{ order_id: 'B', phone: null, picked_up_at: '2026-12-02T09:00:00Z' }]
   );
-  assert.deepEqual(computeCounters(orders), { paid: 2, toPickup: 1, pickedUp: 1, revenueCents: 3030 });
-  assert.deepEqual(computeCounters([]), { paid: 0, toPickup: 0, pickedUp: 0, revenueCents: 0 });
+  assert.deepEqual(computeCounters(orders), { paid: 2, toPickup: 1, pickedUp: 1, revenueCents: 3030, refunded: 0 });
+  assert.deepEqual(computeCounters([]), { paid: 0, toPickup: 0, pickedUp: 0, revenueCents: 0, refunded: 0 });
 });
 
 test('mappa errori in italiano', () => {
@@ -154,4 +156,71 @@ test('biglietto regalo: nei dati demo c\'e\' sia l\'ordine con biglietto sia que
   const built = buildStaffOrders(orders, pickups);
   assert.ok(built.some((o) => o.giftNote));
   assert.ok(built.some((o) => !o.giftNote));
+});
+
+test('rimborsato: incluso anche se cancelled, con refunded true; pagato+cancelled resta escluso', () => {
+  const out = buildStaffOrders(
+    [
+      row({ id: 'P' }),
+      row({ id: 'R1', payment_status: 'refunded' }),
+      row({ id: 'R2', payment_status: 'refunded', status: 'cancelled' }),
+      row({ id: 'PC', status: 'cancelled' }),
+    ],
+    []
+  );
+  assert.deepEqual(out.map((o) => o.id), ['P', 'R1', 'R2']);
+  assert.deepEqual(out.map((o) => o.refunded), [false, true, true]);
+});
+
+test('filtri: Rimborsati presente prima di Tutti; toPickup/pickedUp escludono i rimborsati', () => {
+  const ids = FILTERS.map((f) => f.id);
+  assert.deepEqual(ids, ['toPickup', 'pickedUp', 'refunded', 'all']);
+  assert.equal(FILTERS.find((f) => f.id === 'refunded').label, 'Rimborsati');
+  const orders = buildStaffOrders(
+    [row({ id: 'A' }), row({ id: 'B' }), row({ id: 'R', payment_status: 'refunded', nickname: 'Rimb' }), row({ id: 'R2', payment_status: 'refunded' })],
+    [
+      { order_id: 'B', phone: null, picked_up_at: '2026-12-02T09:00:00Z' },
+      { order_id: 'R2', phone: null, picked_up_at: '2026-12-02T09:00:00Z' },
+    ]
+  );
+  assert.deepEqual(filterOrders(orders, 'toPickup', '').map((o) => o.id), ['A']);
+  assert.deepEqual(filterOrders(orders, 'pickedUp', '').map((o) => o.id), ['B']);
+  assert.deepEqual(filterOrders(orders, 'refunded', '').map((o) => o.id), ['R', 'R2']);
+  assert.equal(filterOrders(orders, 'all', '').length, 4);
+  assert.deepEqual(filterOrders(orders, 'refunded', 'rimb').map((o) => o.id), ['R']);
+});
+
+test('contatori: rimborsati fuori da pagati e incasso, contati a parte', () => {
+  const orders = buildStaffOrders(
+    [row({ id: 'A', total: 10 }), row({ id: 'R', payment_status: 'refunded', total: 50, status: 'cancelled' })],
+    [{ order_id: 'R', phone: null, picked_up_at: '2026-12-02T09:00:00Z' }]
+  );
+  assert.deepEqual(computeCounters(orders), { paid: 1, toPickup: 1, pickedUp: 0, revenueCents: 1000, refunded: 1 });
+});
+
+test('ordinamento: rimborsati in fondo, piu recenti prima', () => {
+  const orders = buildStaffOrders(
+    [
+      row({ id: 'R-old', payment_status: 'refunded', created_at: '2026-12-01T08:00:00Z' }),
+      row({ id: 'R-new', payment_status: 'refunded', created_at: '2026-12-01T12:00:00Z' }),
+      row({ id: 'A', created_at: '2026-12-01T10:00:00Z' }),
+      row({ id: 'B', created_at: '2026-12-01T09:00:00Z' }),
+    ],
+    [{ order_id: 'A', phone: null, picked_up_at: '2026-12-02T09:00:00Z' }]
+  );
+  assert.deepEqual(sortStaffOrders(orders).map((o) => o.id), ['B', 'A', 'R-new', 'R-old']);
+});
+
+test('testo di conferma rimborso', () => {
+  assert.equal(
+    refundConfirmText({ totalCents: 4950, name: 'Marco Rossi' }),
+    'Rimborsi € 49,50 a Marco Rossi? Non si può annullare.'
+  );
+});
+
+test('demo: c\'e\' un ordine rimborsato', () => {
+  const { orders, pickups } = getDemoStaffRows();
+  const built = buildStaffOrders(orders, pickups);
+  const r = built.find((o) => o.id === 'DEMO-STAFF-8');
+  assert.ok(r && r.refunded && r.phone);
 });

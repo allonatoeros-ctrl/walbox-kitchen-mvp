@@ -1,12 +1,15 @@
 // Pagina staff del pacco di Natale (F4) — logica pura: nessun accesso a rete/DOM.
 // Gli ordini stanno su `walrus-natale`; telefono e "ritirato" in `kitchen_natale_pickups`.
-// La lista mostra SOLO ordini pagati (un cliente malevolo puo' creare ordini non pagati o senza telefono).
+// La lista mostra ordini pagati e rimborsati (un cliente malevolo puo' creare ordini non pagati o senza telefono).
+
+import { formatCents } from './kitchenNatale.js';
 
 export const NATALE_STAFF_VENUE_ID = 'walrus-natale';
 
 export const FILTERS = [
   { id: 'toPickup', label: 'Da ritirare' },
   { id: 'pickedUp', label: 'Ritirati' },
+  { id: 'refunded', label: 'Rimborsati' },
   { id: 'all', label: 'Tutti' },
 ];
 
@@ -24,7 +27,7 @@ export function normalizeStaffGiftNote(raw) {
   return v ? v : null;
 }
 
-/** Unisce ordini + pickups e tiene solo gli ordini pagati. */
+/** Unisce ordini + pickups e tiene ordini pagati e rimborsati. */
 export function buildStaffOrders(orderRows, pickupRows) {
   const pickups = new Map();
   for (const p of Array.isArray(pickupRows) ? pickupRows : []) {
@@ -33,7 +36,10 @@ export function buildStaffOrders(orderRows, pickupRows) {
   const out = [];
   for (const r of Array.isArray(orderRows) ? orderRows : []) {
     // Pagato ma annullato (es. annullo senza rimborso): non va nella lista da preparare.
-    if (!r || r.payment_status !== 'paid' || r.status === 'cancelled') continue;
+    // Rimborsato: incluso anche se annullato (il rimborso lo segna cosi'). Pagato+annullato: escluso.
+    if (!r) continue;
+    const refunded = r.payment_status === 'refunded';
+    if (!refunded && (r.payment_status !== 'paid' || r.status === 'cancelled')) continue;
     const items = (Array.isArray(r.kitchen_order_items) ? r.kitchen_order_items : []).map((i) => ({
       name: String(i?.name ?? ''),
       quantity: Number(i?.quantity) || 0,
@@ -52,6 +58,7 @@ export function buildStaffOrders(orderRows, pickupRows) {
       totalCents,
       createdAt: r.created_at ?? null,
       pickedUpAt: p?.picked_up_at ?? null,
+      refunded,
     });
   }
   return out;
@@ -62,9 +69,13 @@ const ts = (iso) => {
   return Number.isFinite(t) ? t : 0;
 };
 
-/** Da ritirare prima (il piu' vecchio in cima), poi i ritirati (il piu' recente in cima). */
+/** Da ritirare prima (il piu' vecchio in cima), poi i ritirati (il piu' recente in cima), in fondo i rimborsati. */
 export function sortStaffOrders(orders) {
   return [...orders].sort((a, b) => {
+    const ra = a.refunded ? 1 : 0;
+    const rb = b.refunded ? 1 : 0;
+    if (ra !== rb) return ra - rb;
+    if (ra === 1) return ts(b.createdAt) - ts(a.createdAt);
     const pa = a.pickedUpAt ? 1 : 0;
     const pb = b.pickedUpAt ? 1 : 0;
     if (pa !== pb) return pa - pb;
@@ -76,8 +87,9 @@ export function filterOrders(orders, filter, query) {
   const q = String(query ?? '').trim().toLowerCase();
   const qDigits = q.replace(/\D/g, '');
   return orders.filter((o) => {
-    if (filter === 'toPickup' && o.pickedUpAt) return false;
-    if (filter === 'pickedUp' && !o.pickedUpAt) return false;
+    if (filter === 'refunded' && !o.refunded) return false;
+    if (filter === 'toPickup' && (o.refunded || o.pickedUpAt)) return false;
+    if (filter === 'pickedUp' && (o.refunded || !o.pickedUpAt)) return false;
     if (!q) return true;
     if (o.name.toLowerCase().includes(q)) return true;
     return qDigits.length > 0 && !!o.phone && o.phone.replace(/\D/g, '').includes(qDigits);
@@ -85,13 +97,21 @@ export function filterOrders(orders, filter, query) {
 }
 
 export function computeCounters(orders) {
-  const pickedUp = orders.filter((o) => o.pickedUpAt).length;
+  // Rimborsati esclusi da pagati/incasso: i soldi sono tornati al cliente.
+  const live = orders.filter((o) => !o.refunded);
+  const pickedUp = live.filter((o) => o.pickedUpAt).length;
   return {
-    paid: orders.length,
-    toPickup: orders.length - pickedUp,
+    paid: live.length,
+    toPickup: live.length - pickedUp,
     pickedUp,
-    revenueCents: orders.reduce((s, o) => s + o.totalCents, 0),
+    revenueCents: live.reduce((s, o) => s + o.totalCents, 0),
+    refunded: orders.length - live.length,
   };
+}
+
+/** Testo della conferma prima di rimborsare l'intero pacco. */
+export function refundConfirmText(order) {
+  return `Rimborsi ${formatCents(order.totalCents)} a ${order.name}? Non si può annullare.`;
 }
 
 export function telLink(phone) {
@@ -151,6 +171,9 @@ export function getDemoStaffRows() {
       it('Panettone Tradizionale 1 kg', 1, 27),
     ]),
     o('DEMO-STAFF-7', 'Pacco vuoto (demo)', 'paid', 0, '2026-12-02T09:30:00Z', []),
+    o('DEMO-STAFF-8', 'Rimborsato (demo)', 'refunded', 18.5, '2026-12-01T15:00:00Z', [
+      it('Panettone Tradizionale 500 g', 1, 18.5),
+    ]),
   ];
   const pickups = [
     { order_id: 'DEMO-STAFF-1', phone: '+393331234567', gift_note: 'Buon Natale nonna! 🎄\nCon tutto il bene, Marco', picked_up_at: null },
@@ -158,6 +181,7 @@ export function getDemoStaffRows() {
     { order_id: 'DEMO-STAFF-4', phone: '+393204445566', picked_up_at: '2026-12-02T10:15:00Z' },
     { order_id: 'DEMO-STAFF-5', phone: '+393391112233', picked_up_at: null },
     { order_id: 'DEMO-STAFF-7', phone: '+393285550101', picked_up_at: null },
+    { order_id: 'DEMO-STAFF-8', phone: '+393281112200', picked_up_at: null },
   ];
   return { orders, pickups };
 }
