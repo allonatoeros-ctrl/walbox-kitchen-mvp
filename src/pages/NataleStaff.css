@@ -1,0 +1,126 @@
+/* NataleStaff.css — pagina staff pacco di Natale. Riusa le variabili di .natale-page (NataleOrder.css). */
+
+.natale-page.nstaff-page { max-width: 960px; padding-bottom: 60px; }
+
+.nstaff-head { padding: 16px 16px 4px; }
+.nstaff-title {
+  margin-top: 6px !important;
+  font-family: var(--n-display);
+  font-size: 44px;
+  line-height: 0.95;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+/* Interruttore ordini */
+.nstaff-switch {
+  margin: 12px 16px;
+  padding: 14px;
+  border: 2px solid var(--n-line);
+  border-radius: 12px;
+  background: var(--n-panel);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.nstaff-switch.open { border-color: #4caf6a; }
+.nstaff-switch.closed { border-color: var(--n-brick); }
+.nstaff-switch-label { display: block; font-size: 11px; font-weight: 900; letter-spacing: 0.18em; color: var(--n-muted); text-transform: uppercase; }
+.nstaff-switch-state { display: block; font-family: var(--n-display); font-size: 34px; letter-spacing: 0.03em; line-height: 1.05; }
+.nstaff-switch.open .nstaff-switch-state { color: #6fd58a; }
+.nstaff-switch.closed .nstaff-switch-state { color: #ff8a70; }
+.nstaff-confirm { flex-basis: 100%; }
+.nstaff-confirm p { margin: 0 0 10px; font-size: 14px; font-weight: 600; }
+.nstaff-confirm-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* Contatori */
+.nstaff-counters { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin: 0 16px 12px; }
+.nstaff-counters > div { background: var(--n-panel); border: 1px solid var(--n-line); border-radius: 10px; padding: 10px 12px; }
+.nstaff-counters strong { display: block; font-family: var(--n-display); font-size: 30px; line-height: 1; color: var(--n-yellow); }
+.nstaff-counters span { font-size: 11px; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; color: var(--n-muted); }
+
+/* Filtri e ricerca */
+.nstaff-tools { margin: 0 16px 8px; display: grid; gap: 8px; }
+.nstaff-filters { display: flex; gap: 6px; }
+.nstaff-filter {
+  flex: 1;
+  min-height: 44px;
+  border: 2px solid var(--n-line);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--n-ink);
+  font-size: 13px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+}
+.nstaff-filter.active { background: var(--n-yellow); color: var(--n-on-yellow); border-color: var(--n-yellow); }
+.nstaff-search-row { display: flex; gap: 8px; }
+.nstaff-search {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 2px solid var(--n-line);
+  border-radius: 10px;
+  background: var(--n-panel);
+  color: var(--n-ink);
+  font: inherit;
+  font-size: 16px; /* evita lo zoom automatico su iOS */
+}
+
+/* Bottoni */
+.nstaff-btn {
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 10px;
+  border: 2px solid var(--n-yellow);
+  font-size: 14px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.nstaff-btn.primary { background: var(--n-yellow); color: var(--n-on-yellow); }
+.nstaff-btn.ghost { background: transparent; color: var(--n-yellow); }
+.nstaff-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.nstaff-inline { background: none; border: 0; color: inherit; text-decoration: underline; font-weight: 800; cursor: pointer; padding: 0; }
+
+/* Messaggi */
+.nstaff-error { margin: 8px 16px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--n-brick); background: rgba(184, 71, 47, 0.18); font-size: 14px; font-weight: 600; }
+.nstaff-note { margin: 24px 16px; text-align: center; color: var(--n-muted); font-weight: 600; }
+
+/* Lista ordini */
+.nstaff-list { list-style: none; margin: 0; padding: 0 16px; display: grid; gap: 10px; }
+.nstaff-card { background: var(--n-panel); border: 2px solid var(--n-line); border-radius: 12px; padding: 12px; display: grid; gap: 8px; }
+.nstaff-card.is-done { opacity: 0.7; }
+.nstaff-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; flex-wrap: wrap; }
+.nstaff-name { font-family: var(--n-display); font-size: 28px; line-height: 1; letter-spacing: 0.02em; text-transform: uppercase; overflow-wrap: anywhere; }
+.nstaff-pill { font-size: 11px; font-weight: 900; letter-spacing: 0.08em; text-transform: uppercase; padding: 5px 9px; border-radius: 999px; }
+.nstaff-pill.todo { background: var(--n-yellow); color: var(--n-on-yellow); }
+.nstaff-pill.done { background: #1f3a29; color: #8fe0a5; }
+.nstaff-phone { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-weight: 700; }
+.nstaff-phone-num { color: var(--n-muted); margin-right: 4px; }
+.nstaff-link {
+  display: inline-flex; align-items: center; min-height: 40px; padding: 0 12px;
+  border: 2px solid var(--n-line); border-radius: 10px; color: var(--n-yellow);
+  font-size: 13px; font-weight: 900; text-transform: uppercase; text-decoration: none;
+}
+.nstaff-gift { margin: 0; padding: 8px 10px; border-left: 4px solid var(--n-yellow); background: rgba(255, 200, 61, 0.12); font-size: 15px; line-height: 1.4; font-weight: 700; white-space: pre-wrap; overflow-wrap: anywhere; }
+.nstaff-gift b { color: var(--n-yellow); text-transform: uppercase; letter-spacing: 0.06em; font-size: 12px; margin-right: 4px; }
+.nstaff-items { list-style: none; margin: 0; padding: 8px 0 0; border-top: 1px dashed var(--n-line); display: grid; gap: 3px; font-size: 14px; }
+.nstaff-items b { color: var(--n-yellow); }
+.nstaff-empty-items { margin: 0; font-size: 13px; color: var(--n-muted); font-style: italic; }
+.nstaff-card-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.nstaff-meta { display: grid; gap: 2px; font-size: 12px; color: var(--n-muted); }
+.nstaff-total { font-family: var(--n-display); font-size: 26px; color: var(--n-ink); letter-spacing: 0.02em; }
+
+@media (min-width: 640px) {
+  .nstaff-counters { grid-template-columns: repeat(4, 1fr); }
+  .nstaff-tools { grid-template-columns: auto 1fr; align-items: center; }
+  .nstaff-filter { padding: 0 16px; }
+  .nstaff-list { grid-template-columns: repeat(2, 1fr); align-items: start; }
+}

@@ -108,9 +108,14 @@ test('le ricette non sono state cambiate: solo il peso e sparito', () => {
   assert.equal(byId.get('item-011').price, 15);
 });
 
+// Eccezione voluta: il pacco di Natale vende panettoni per formato (500 g / 1 kg, Nico 02/12/2026).
+// La regola "niente grammature" riguarda i pesi carne del menu pub, non il formato del prodotto.
+const WEIGHT_ALLOWED = new Set(['lib/kitchenNatale.js', 'lib/kitchenNataleStaff.js']);
+
 test('nessuna grammatura hardcoded nelle UI, ne customer ne staff', () => {
   const offenders = [];
   for (const file of allSourceFiles()) {
+    if (WEIGHT_ALLOWED.has(file.slice(SRC.length + 1))) continue;
     const src = readFileSync(file, 'utf8');
     for (const line of src.split('\n')) {
       const clean = line.replace(/^\s*(\/\/|\*).*$/, '');   // via i commenti
