@@ -129,3 +129,33 @@ test('returnUrlFor: stessi percorsi usati da SumUp', () => {
   assert.equal(returnUrlFor('natale', 'a b'), '/kitchen/natale?orderId=a%20b&sumup=return');
   assert.equal(returnUrlFor('kitchen', 'o1'), '/kitchen/status?orderId=o1&sumup=return');
 });
+
+// ─── uscita volontaria dalla verifica ────────────────────────────────────────────────────────
+import { shouldLeaveAfterCheck, clearAbandonedAttempt, IDEMPOTENCY_KEY_PREFIX } from './sumupReturnRetry.js';
+
+function memStore(init = {}) {
+  const m = new Map(Object.entries(init));
+  return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k), has: (k) => m.has(k) };
+}
+
+test('shouldLeaveAfterCheck: pagato resta, verifica in corso aspetta, il resto esce', () => {
+  assert.equal(shouldLeaveAfterCheck('confirmed'), false);
+  assert.equal(shouldLeaveAfterCheck('verifying'), false);
+  for (const s of ['pending', 'unknown', 'error', 'idle']) assert.equal(shouldLeaveAfterCheck(s), true);
+});
+
+test('clearAbandonedAttempt: toglie marker e chiave idempotenza di quell\'ordine, non di altri', () => {
+  const local = memStore({ walbox_sumup_pending_v1: JSON.stringify({ orderId: 'o1', at: 1, venue: 'natale' }) });
+  const session = memStore({ [`${IDEMPOTENCY_KEY_PREFIX}o1`]: 'k1', [`${IDEMPOTENCY_KEY_PREFIX}o2`]: 'k2' });
+  clearAbandonedAttempt({ local, session, orderId: 'o1' });
+  assert.equal(local.has('walbox_sumup_pending_v1'), false);
+  assert.equal(session.has(`${IDEMPOTENCY_KEY_PREFIX}o1`), false);
+  assert.equal(session.has(`${IDEMPOTENCY_KEY_PREFIX}o2`), true);
+});
+
+test('clearAbandonedAttempt: non tocca il marker di un altro ordine', () => {
+  const local = memStore({ walbox_sumup_pending_v1: JSON.stringify({ orderId: 'oX', at: 1, venue: 'natale' }) });
+  const session = memStore();
+  clearAbandonedAttempt({ local, session, orderId: 'o1' });
+  assert.equal(local.has('walbox_sumup_pending_v1'), true);
+});
