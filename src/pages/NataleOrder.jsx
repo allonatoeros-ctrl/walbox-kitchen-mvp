@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import './NataleOrder.css';
 import { supabase } from '../lib/supabaseClient';
-import { mapSupabaseOrder, rememberOwnedOrderId } from '../hooks/useKitchenOrders';
-import { startSumupCheckout, useOrderPaymentFlow } from '../hooks/useOrderPaymentFlow';
+import { mapSupabaseOrder, rememberOwnedOrderId, getOwnedOrderIds } from '../hooks/useKitchenOrders';
+import { startSumupCheckout, useOrderPaymentFlow, useResumePendingSumup } from '../hooks/useOrderPaymentFlow';
 import { getOnlineWindow, STATUS_PA, STATUS_POP } from '../lib/kitchenOnlineLane';
 import {
   getDemoCatalogRows,
@@ -1318,6 +1318,9 @@ function OrderFlow({ demo }) {
 
 export default function NataleOrder() {
   const query = useMemo(() => readQuery(), []);
+  // Tasto indietro da SumUp (pagina aperta senza orderId): riporta all'ordine in sospeso di questo
+  // telefono. Mai in demo, mai se l'URL ha già un orderId.
+  useResumePendingSumup({ venue: 'natale', enabled: !query.demo && !query.orderId, getOwnedIds: getOwnedOrderIds });
 
   if (DEV_DEMO && query.demo && query.demoState === 'confirmed') {
     return <Shell compact><ConfirmedView code="DEMO-042" phone="+393331234567" /></Shell>;

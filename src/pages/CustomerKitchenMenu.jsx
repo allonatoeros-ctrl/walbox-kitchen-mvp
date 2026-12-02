@@ -4,7 +4,7 @@ import { useCustomerSession } from '../hooks/useCustomerSession';
 import { useKitchenOrders, rememberOwnedOrderId, getOwnedOrderIds } from '../hooks/useKitchenOrders';
 import { useKitchenMenu } from '../hooks/useKitchenMenu';
 import { useKitchenServiceState } from '../hooks/useKitchenServiceState';
-import { startSumupCheckout, rememberCounterPaymentChoice } from '../hooks/useOrderPaymentFlow';
+import { startSumupCheckout, rememberCounterPaymentChoice, useResumePendingSumup } from '../hooks/useOrderPaymentFlow';
 import {
   STATUS_PA,
   cartFingerprint,
@@ -195,6 +195,9 @@ function ownedOrderIdsWithLegacy() {
 
 export default function CustomerKitchenMenu() {
   const { session, saveSession } = useCustomerSession();
+  // Tasto indietro da SumUp: se c'è un ordine suo in volo verso il pagamento, riporta il cliente
+  // sul suo ordine (/kitchen/status?...&sumup=return) invece di lasciarlo sul menu.
+  useResumePendingSumup({ venue: 'kitchen', enabled: true, getOwnedIds: getOwnedOrderIds });
   // scope cliente: vedi CustomerOrderStatus — persistenza locale limitata agli ordini propri.
   const { addOrder, orders } = useKitchenOrders({ scope: 'customer' });
   const { menuItems: catalogItems } = useKitchenMenu();
