@@ -21,6 +21,7 @@ import {
   cartLines,
   cartTotalCents,
   catalogItems,
+  groupSectionItems,
   cleanGiftNoteInput,
   clearStoredCart,
   formatCents,
@@ -489,6 +490,58 @@ function IndexList({ entries, cur, onGo }) {
 }
 
 // Corpo e piede del carrello: stessi sul foglio (telefono) e nella colonna destra (desktop).
+// Scheda "un gusto, due formati" (panettoni): il selettore sceglie il prodotto su cui agisce lo stepper.
+// Selezione iniziale = formato gia' nel carrello (se ce ne sono due, il piu' grande ha la precedenza solo se
+// il piccolo non c'e'); un tocco dell'utente vince. Sui due bottoni compare la quantita' gia' nel pacco.
+function FlavorCard({ card, index, cart, onChange }) {
+  const [picked, setPicked] = useState(null);
+  const sizes = card.items;
+  const inCartFirst = sizes.find((i) => (cart[i.id] ?? 0) > 0);
+  const item = sizes.find((i) => i.id === picked) ?? inCartFirst ?? sizes[0];
+  const qty = cart[item.id] ?? 0;
+  const label = `${card.title} ${item.size}`;
+  return (
+    <article className="nv-prod nv-flavor" id={`nv-p-${card.key}`} data-testid={`natale-flavor-${card.group}`}>
+      <div className="nv-plate"><Photo item={item} sizes="(min-width:1100px) 140px, 128px" /></div>
+      <div className="nv-cap">
+        <div className="nv-fig">N° {pad2(index)}</div>
+        <h3>{card.title}</h3>
+        {card.sub ? <p className="nv-sub">{card.sub}</p> : null}
+        {card.choice ? <span className="nv-pill">Scelta del tricheco</span> : null}
+        <div className="nv-sizes" role="radiogroup" aria-label={`Formato: ${card.title}`}>
+          {sizes.map((s) => {
+            const on = s.id === item.id;
+            const q = cart[s.id] ?? 0;
+            return (
+              <button
+                key={s.id}
+                type="button"
+                role="radio"
+                aria-checked={on}
+                className={`nv-size${on ? ' nv-on' : ''}`}
+                data-testid={`natale-size-${s.id}`}
+                onClick={() => setPicked(s.id)}
+                aria-label={`${s.size}, ${formatEuro(s.price)}${q > 0 ? `, ${q} nel pacco` : ''}`}
+              >
+                <b>{s.size}</b>
+                <span>{formatEuro(s.price)}</span>
+                {q > 0 ? <i className="nv-sz-q" aria-hidden="true">× {q}</i> : null}
+              </button>
+            );
+          })}
+        </div>
+        <span className="nv-ctl" data-ctl={item.id}>
+          {qty < 1 ? (
+            <button type="button" className="nv-add" data-act="add" onClick={() => onChange(item.id, 1)} aria-label={`Aggiungi ${label} al pacco`}>Aggiungi</button>
+          ) : (
+            <Stepper qty={qty} label={label} onMinus={() => onChange(item.id, -1)} onPlus={() => onChange(item.id, 1)} />
+          )}
+        </span>
+      </div>
+    </article>
+  );
+}
+
 function CartBody({ lines, count, totalCents, suggestions, banner, flashId, variant, onChange, onDismiss, onBack }) {
   if (count < 1) return <p className="nv-empty">Il pacco è vuoto. Il tricheco aspetta.</p>;
   return (
@@ -650,7 +703,18 @@ function OrderFlow({ demo }) {
   const indexEntries = useMemo(() => buildIndex(load.sections, cart, packs.length), [load.sections, cart, packs.length]);
   const showCatalog = load.state === 'ready' && !closedByRpc && !demoDone;
   // N° progressivo di vetrina: stesso ordine in cui i prodotti compaiono nei capitoli.
-  const numbers = useMemo(() => new Map(items.map((i, n) => [i.id, n + 1])), [items]);
+  // Una scheda per prodotto, o per gusto quando ci sono piu' formati (panettoni): numerazione per scheda.
+  const { cardsBySection, numbers } = useMemo(() => {
+    const cards = new Map();
+    const nums = new Map();
+    let n = 0;
+    for (const sec of load.sections) {
+      const list = groupSectionItems(sec.items);
+      cards.set(sec.id, list);
+      for (const c of list) nums.set(c.key, ++n);
+    }
+    return { cardsBySection: cards, numbers: nums };
+  }, [load.sections]);
 
   const pulse = (ref) => {
     const el = ref.current;
@@ -1062,8 +1126,14 @@ function OrderFlow({ demo }) {
                   </div>
                 ) : null}
                 <ul className="nv-grid">
-                  {sec.items.map((it) => (
-                    <li key={it.id}><ProductCard item={it} index={numbers.get(it.id)} qty={cart[it.id] ?? 0} onChange={changeQty} /></li>
+                  {(cardsBySection.get(sec.id) ?? []).map((card) => (
+                    <li key={card.key}>
+                      {card.group ? (
+                        <FlavorCard card={card} index={numbers.get(card.key)} cart={cart} onChange={changeQty} />
+                      ) : (
+                        <ProductCard item={card.items[0]} index={numbers.get(card.key)} qty={cart[card.items[0].id] ?? 0} onChange={changeQty} />
+                      )}
+                    </li>
                   ))}
                 </ul>
               </section>

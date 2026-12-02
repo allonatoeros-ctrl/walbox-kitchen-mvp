@@ -5,6 +5,7 @@ import {
   GIFT_NOTE_MAX,
   NATALE_CART_KEY,
   NATALE_ITEM_META,
+  NATALE_RETIRED_IDS,
   NATALE_PACKS,
   NATALE_SECTIONS,
   addPackToCart,
@@ -24,6 +25,7 @@ import {
   cartTotalCents,
   catalogItems,
   clearStoredCart,
+  groupSectionItems,
   formatCents,
   formatEuro,
   loadStoredCart,
@@ -92,9 +94,9 @@ test('totale: 12,50 x 3 = 37,50 senza errori float', () => {
 });
 
 test('totale: mix di prodotti e decimali', () => {
-  const cart = { 'natale-panettone-classico': 2, 'natale-polenta-bio': 3, 'natale-prosecco-zardetto': 1 };
-  // 46 + 16,50 + 12,50 = 75,00
-  assert.equal(cartTotalCents(cart, items), 7500);
+  const cart = { 'natale-panettone-tradizionale-500': 2, 'natale-polenta-bio': 3, 'natale-prosecco-zardetto': 1 };
+  // 37 + 16,50 + 12,50 = 66,00
+  assert.equal(cartTotalCents(cart, items), 6600);
   assert.equal(cartCount(cart), 6);
 });
 
@@ -116,9 +118,9 @@ test('payload items: formato v2 {item_id,name,quantity,price}, solo qty >= 1', (
   assert.deepEqual(buildOrderItems({}, items), []);
 });
 
-test('catalogo: 19 prodotti in 6 capitoli, 3+6+3+4+2+1', () => {
-  assert.equal(items.length, 19);
-  assert.deepEqual(sections.map((s) => [s.id, s.items.length]), [['panettoni', 3], ['vini', 6], ['birre', 3], ['dispensa', 4], ['salumi-formaggi', 2], ['dolci', 1]]);
+test('catalogo: 26 prodotti in 6 capitoli, 10+6+3+4+2+1', () => {
+  assert.equal(items.length, 26);
+  assert.deepEqual(sections.map((s) => [s.id, s.items.length]), [['panettoni', 10], ['vini', 6], ['birre', 3], ['dispensa', 4], ['salumi-formaggi', 2], ['dolci', 1]]);
 });
 
 test('catalogo: ogni prodotto noto ha una foto con versione piccola, nome e prezzo restano quelli del DB', () => {
@@ -139,9 +141,10 @@ test('catalogo: prodotto non in mappa = segnaposto (nessuna foto), titolo = nome
   assert.equal(x.title, 'Cosa Nuova');
 });
 
-test('catalogo: ogni id della mappa e dei pacchi esiste nella migration (19 id)', () => {
+test('catalogo: ogni id della mappa e dei pacchi esiste nel catalogo demo (26 id, nessun id ritirato)', () => {
   const known = new Set(Object.keys(NATALE_ITEM_META));
-  assert.equal(known.size, 19);
+  assert.equal(known.size, 26);
+  for (const id of NATALE_RETIRED_IDS) assert.equal(known.has(id), false, `ritirato: ${id}`);
   assert.deepEqual([...known].sort(), [...ids].sort());
   for (const pk of NATALE_PACKS) for (const id of [pk.hero, ...pk.items]) assert.ok(known.has(id), `${pk.id}: ${id}`);
   for (const s of items) assert.ok(NATALE_SECTIONS.some((x) => x.id === s.section));
@@ -149,7 +152,7 @@ test('catalogo: ogni id della mappa e dei pacchi esiste nella migration (19 id)'
 
 test('catalogo: panettoni stessa foto, salame con la sua foto', () => {
   const byId = Object.fromEntries(items.map((i) => [i.id, i]));
-  assert.equal(byId['natale-panettone-classico'].photo, byId['natale-panettone-mirtilli'].photo);
+  assert.equal(byId['natale-panettone-tradizionale-500'].photo, byId['natale-panettone-cioccolato-pere-1kg'].photo);
   assert.ok(byId['natale-salame-felino'].photo.endsWith('gpt-salame.webp'));
   assert.ok(byId['natale-prosecco-zardetto'].photo.endsWith('monticano.webp'));
   assert.ok(byId['natale-formaggio-case-viso'].photo.endsWith('casediviso.webp'));
@@ -233,6 +236,69 @@ test('errori RPC: codici noti mappati, sconosciuto -> generico', () => {
 /* ───────────── pacchi pronti ───────────── */
 
 const byIdAll = Object.fromEntries(items.map((i) => [i.id, i]));
+test('panettoni: 5 gusti x 2 formati, 18,50 per 500 g e 27 per 1 kg, nome con il formato', () => {
+  const pan = sections.find((x) => x.id === 'panettoni').items;
+  assert.equal(pan.length, 10);
+  for (const i of pan) {
+    assert.match(i.id, /^natale-panettone-[a-z-]+-(500|1kg)$/);
+    assert.equal(i.price, i.size === '500 g' ? 18.5 : 27, i.id);
+    assert.ok(i.title.endsWith(i.size), `titolo con formato: ${i.title}`);
+    assert.ok(i.name.endsWith(i.size), `nome DB con formato: ${i.name}`);
+  }
+  assert.equal(new Set(pan.map((i) => i.group)).size, 5);
+});
+
+test('panettoni: i vecchi id non compaiono mai, ne in vetrina ne in dispensa, anche senza riga di disponibilita', () => {
+  const rows = [
+    ...getDemoCatalogRows(),
+    { item_id: 'natale-panettone-classico', name: 'Panettone artigianale classico', price: 23 },
+    { item_id: 'natale-panettone-pistacchio', name: 'Panettone artigianale pistacchio', price: 23 },
+    { item_id: 'natale-panettone-mirtilli', name: 'Panettone artigianale mirtilli', price: 23 },
+  ];
+  const all = catalogItems(buildCatalog(rows));
+  assert.equal(all.length, 26);
+  for (const id of NATALE_RETIRED_IDS) assert.equal(all.some((i) => i.id === id), false, id);
+  assert.equal(buildCatalog(rows.slice(-3)).length, 0, 'solo vecchi = nessuna sezione (niente Dispensa)');
+});
+
+test('raggruppamento: una scheda per gusto con i formati in ordine 500 g, 1 kg; gli altri item restano singoli', () => {
+  const pan = sections.find((x) => x.id === 'panettoni').items;
+  const g = groupSectionItems([...pan].reverse());
+  assert.equal(g.length, 5);
+  for (const card of g) {
+    assert.deepEqual(card.items.map((i) => i.size), ['500 g', '1 kg']);
+    assert.ok(card.items.every((i) => i.group === card.group));
+  }
+  assert.deepEqual(g.map((c) => c.title).sort(), ['Ai tre cioccolati', 'Caramello salato', 'Cioccolato e pere', 'Sacher', 'Tradizionale']);
+  const vini = sections.find((x) => x.id === 'vini').items;
+  const gv = groupSectionItems(vini);
+  assert.equal(gv.length, vini.length);
+  assert.ok(gv.every((c) => c.group === null && c.items.length === 1));
+  assert.deepEqual(groupSectionItems(null), []);
+});
+
+test('raggruppamento: formato mancante = scheda con un solo formato, nessun formato = nessuna scheda', () => {
+  const avail = [{ item_id: 'natale-panettone-sacher-1kg', available: false }, { item_id: 'natale-panettone-caramello-salato-500', available: false }, { item_id: 'natale-panettone-caramello-salato-1kg', available: false }];
+  const pan = catalogItems(buildCatalog(getDemoCatalogRows(), avail)).filter((i) => i.section === 'panettoni');
+  const g = groupSectionItems(pan);
+  assert.equal(g.length, 4);
+  assert.deepEqual(g.find((c) => c.group === 'sacher').items.map((i) => i.id), ['natale-panettone-sacher-500']);
+  assert.equal(g.some((c) => c.group === 'caramello-salato'), false);
+});
+
+test('raggruppamento: la scheda del Tradizionale e la scelta del tricheco', () => {
+  const g = groupSectionItems(sections.find((x) => x.id === 'panettoni').items);
+  assert.deepEqual(g.filter((c) => c.choice).map((c) => c.group), ['tradizionale']);
+});
+
+test('demo: stessi 10 panettoni e prezzi della migration v2, nessun vecchio', () => {
+  const rows = getDemoCatalogRows().filter((r) => r.item_id.startsWith('natale-panettone-'));
+  assert.equal(rows.length, 10);
+  assert.deepEqual(rows.map((r) => r.price).sort((a, b) => a - b), [18.5, 18.5, 18.5, 18.5, 18.5, 27, 27, 27, 27, 27]);
+  assert.equal(rows.some((r) => NATALE_RETIRED_IDS.has(r.item_id)), false);
+  assert.equal(getDemoCatalogRows().length, 26);
+});
+
 const packs = buildPacks(items);
 
 test('pacchi: 4 pacchi, prezzo = somma dei prezzi DB in centesimi', () => {
@@ -242,17 +308,22 @@ test('pacchi: 4 pacchi, prezzo = somma dei prezzi DB in centesimi', () => {
     const expected = NATALE_PACKS.find((d) => d.id === p.id).items.reduce((s, id) => s + price(id), 0);
     assert.equal(p.totalCents, expected, p.id);
   }
-  // 23 + 12,50 + 13 = 48,50 (sotto i 50 euro, come dice il badge)
-  assert.equal(packs[0].totalCents, 4850);
+  // Tradizionale 500 g 18,50 + 12,50 + 13 = 44,00 (sotto i 50 euro, come dice il badge)
+  assert.equal(packs[0].totalCents, 4400);
   assert.ok(packs[0].totalCents < 5000);
   // 10x3 + 16,50 + 6,50 = 53,00
   assert.equal(packs[1].totalCents, 5300);
+  // Natale grande: Ai tre cioccolati 1 kg 27 + 17 + 12 + 18,50 + 16,50 = 91,00
+  assert.equal(packs[3].totalCents, 9100);
+  assert.deepEqual(packs[3].lines.map((l) => l.id).slice(0, 1), ['natale-panettone-tre-cioccolati-1kg']);
+  assert.equal(packs[0].hero.id, 'natale-panettone-tradizionale-500');
+  for (const p of packs) for (const l of p.lines) assert.equal(NATALE_RETIRED_IDS.has(l.id), false);
 });
 
 test('pacchi: il prezzo segue il DB (prezzo cambiato -> prezzo del pacco cambia)', () => {
   const rows = getDemoCatalogRows().map((r) => (r.item_id === 'natale-prosecco-masot' ? { ...r, price: 15 } : r));
   const p = buildPacks(catalogItems(buildCatalog(rows)));
-  assert.equal(p.find((x) => x.id === 'brindisi').totalCents, 5050);
+  assert.equal(p.find((x) => x.id === 'brindisi').totalCents, 4600);
 });
 
 test('pacchi: prodotto non disponibile o mancante nasconde il pacco, gli altri restano', () => {
@@ -266,9 +337,9 @@ test('pacco: aggiungere = +1 per ogni prodotto, il carrello originale non cambia
   const start = { 'natale-polenta-bio': 2 };
   const next = addPackToCart(start, packs[0]);
   assert.deepEqual(start, { 'natale-polenta-bio': 2 });
-  assert.equal(next['natale-panettone-classico'], 1);
+  assert.equal(next['natale-panettone-tradizionale-500'], 1);
   assert.equal(next['natale-polenta-bio'], 2);
-  assert.equal(cartTotalCents(next, items), 4850 + 1100);
+  assert.equal(cartTotalCents(next, items), 4400 + 1100);
   // pacco sopra un carrello che ha gia' un suo prodotto: +1
   const twice = addPackToCart(addPackToCart({}, packs[0]), packs[0]);
   assert.equal(twice['natale-prosecco-masot'], 2);
@@ -286,11 +357,11 @@ test('pacco: doppio tap entro 900 ms ignorato, dopo la finestra o altro pacco no
 });
 
 test('suggerimenti: max 2, non in carrello, non scartati, solo prodotti del catalogo', () => {
-  const s1 = suggestCart({ 'natale-panettone-classico': 1 }, items);
+  const s1 = suggestCart({ 'natale-panettone-tradizionale-500': 1 }, items);
   assert.deepEqual(s1.map((i) => i.id), ['natale-prosecco-zardetto', 'natale-prosecco-masot']);
-  const s2 = suggestCart({ 'natale-panettone-classico': 1, 'natale-prosecco-zardetto': 1 }, items);
+  const s2 = suggestCart({ 'natale-panettone-tradizionale-500': 1, 'natale-prosecco-zardetto': 1 }, items);
   assert.deepEqual(s2.map((i) => i.id), ['natale-prosecco-masot']);
-  const s3 = suggestCart({ 'natale-panettone-classico': 1 }, items, { 'natale-prosecco-zardetto': 1 });
+  const s3 = suggestCart({ 'natale-panettone-tradizionale-500': 1 }, items, { 'natale-prosecco-zardetto': 1 });
   assert.deepEqual(s3.map((i) => i.id), ['natale-prosecco-masot']);
   assert.deepEqual(suggestCart({}, items), []);
   assert.deepEqual(suggestCart(null, items), []);
@@ -299,13 +370,13 @@ test('suggerimenti: max 2, non in carrello, non scartati, solo prodotti del cata
   assert.equal(many.length, 2);
   assert.equal(new Set(many.map((i) => i.id)).size, 2);
   // prodotto suggerito assente dal catalogo: saltato
-  const noMasot = suggestCart({ 'natale-panettone-classico': 1 }, items.filter((i) => i.id !== 'natale-prosecco-masot'));
+  const noMasot = suggestCart({ 'natale-panettone-tradizionale-500': 1 }, items.filter((i) => i.id !== 'natale-prosecco-masot'));
   assert.deepEqual(noMasot.map((i) => i.id), ['natale-prosecco-zardetto']);
 });
 
 test('scelta del tricheco: 4 prodotti, solo catalogo noto', () => {
   assert.deepEqual(items.filter((i) => i.choice).map((i) => i.id).sort(), [
-    'natale-birra-bock-blaze', 'natale-formaggio-case-viso', 'natale-panettone-classico', 'natale-prosecco-masot',
+    'natale-birra-bock-blaze', 'natale-formaggio-case-viso', 'natale-panettone-tradizionale-500', 'natale-prosecco-masot',
   ]);
 });
 
@@ -316,7 +387,7 @@ test('righe carrello: ordine di inserimento, qty e totale riga, ignora id e qty 
 });
 
 test('indice: capitolo 0 solo se ci sono pacchi, pezzi nel pacco per capitolo', () => {
-  const idx = buildIndex(sections, { 'natale-panettone-classico': 2, 'natale-prosecco-masot': 1 }, 4);
+  const idx = buildIndex(sections, { 'natale-panettone-tradizionale-500': 2, 'natale-prosecco-masot': 1 }, 4);
   assert.deepEqual(idx.map((e) => e.id), ['pacchi', 'panettoni', 'vini', 'birre', 'dispensa', 'salumi-formaggi', 'dolci']);
   assert.equal(idx[1].inCart, 2);
   assert.equal(idx[2].inCart, 1);

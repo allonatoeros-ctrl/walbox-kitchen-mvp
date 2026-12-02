@@ -132,11 +132,11 @@ export function getDemoStaffRows() {
     id, venue_id: NATALE_STAFF_VENUE_ID, nickname, payment_status, total, created_at, kitchen_order_items: items,
   });
   const orders = [
-    o('DEMO-STAFF-1', 'Marco Rossi (demo)', 'paid', 59.5, '2026-12-01T09:12:00Z', [
-      it('Panettone artigianale classico', 2, 23), it('Zardetto Prosecco Brut Porta Monticano DOC', 1, 12.5),
+    o('DEMO-STAFF-1', 'Marco Rossi (demo)', 'paid', 49.5, '2026-12-01T09:12:00Z', [
+      it('Panettone Tradizionale 500 g', 2, 18.5), it('Zardetto Prosecco Brut Porta Monticano DOC', 1, 12.5),
     ]),
-    o('DEMO-STAFF-2', 'Giulia Bianchi (demo)', 'paid', 28, '2026-12-01T11:40:00Z', [
-      it('Panettone artigianale pistacchio', 1, 23), it('Lenticchie di Brezzo', 1, 5),
+    o('DEMO-STAFF-2', 'Giulia Bianchi (demo)', 'paid', 23.5, '2026-12-01T11:40:00Z', [
+      it('Panettone Ai tre cioccolati 500 g', 1, 18.5), it('Lenticchie di Brezzo', 1, 5),
     ]),
     o('DEMO-STAFF-3', 'Senza telefono (demo)', 'paid', 10, '2026-12-02T08:05:00Z', [
       it('Birra artigianale IPA (Hoxie)', 1, 10),
@@ -144,11 +144,11 @@ export function getDemoStaffRows() {
     o('DEMO-STAFF-4', 'Luca Verdi (demo)', 'paid', 41.5, '2026-11-30T17:30:00Z', [
       it('Salame Felino', 1, 16.5), it('Formaggio stagionato (Case di Viso)', 1, 18.5), it('Polenta bio', 1, 5.5),
     ]),
-    o('DEMO-STAFF-5', 'Anna Neri (demo)', 'paid', 104, '2026-11-30T12:00:00Z', [
-      it('Panettone artigianale mirtilli', 3, 23), it('Derthona Timorasso, Cantina di Tortona', 1, 17), it('Riso Carnaroli', 3, 6),
+    o('DEMO-STAFF-5', 'Anna Neri (demo)', 'paid', 90.5, '2026-11-30T12:00:00Z', [
+      it('Panettone Sacher 500 g', 3, 18.5), it('Derthona Timorasso, Cantina di Tortona', 1, 17), it('Riso Carnaroli', 3, 6),
     ]),
-    o('DEMO-STAFF-6', 'Non pagato (demo)', 'unpaid', 23, '2026-12-02T09:00:00Z', [
-      it('Panettone artigianale classico', 1, 23),
+    o('DEMO-STAFF-6', 'Non pagato (demo)', 'unpaid', 27, '2026-12-02T09:00:00Z', [
+      it('Panettone Tradizionale 1 kg', 1, 27),
     ]),
     o('DEMO-STAFF-7', 'Pacco vuoto (demo)', 'paid', 0, '2026-12-02T09:30:00Z', []),
   ];

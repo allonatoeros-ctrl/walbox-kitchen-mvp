@@ -10,7 +10,7 @@ export const GIFT_NOTE_MAX = 200;
 
 // Capitoli del negozio (stessi della bozza "n_vigilia"). `scene` = foto di scena del capitolo (ritagliata).
 export const NATALE_SECTIONS = [
-  { id: 'panettoni', label: 'Panettoni', short: 'Panettoni', roman: 'I', blurb: 'Artigianali, tre gusti. Il tricheco ha le sue preferenze, ma tu scegli pure.', scene: { file: 'scena-dolci.webp', height: 1200, pos: '50% 48%' } },
+  { id: 'panettoni', label: 'Panettoni', short: 'Panettoni', roman: 'I', blurb: 'Artigianali, cinque gusti e due taglie. Il tricheco ha le sue preferenze, ma tu scegli pure.', scene: { file: 'scena-dolci.webp', height: 1200, pos: '50% 48%' } },
   { id: 'vini', label: 'Vini e bollicine', short: 'Vini', roman: 'II', blurb: 'Per brindare a mezzanotte o un martedì qualunque. Il tricheco non giudica.', scene: { file: 'scena-vini.webp', height: 1200, pos: '50% 52%' } },
   { id: 'birre', label: 'Birre artigianali', short: 'Birre', roman: 'III', blurb: 'Tre stili, zero scuse. La casa è questa.', scene: { file: 'scena-birre.webp', height: 1200, pos: '50% 66%' } },
   { id: 'dispensa', label: 'Dispensa', short: 'Dispensa', roman: 'IV', blurb: 'Roba seria da mettere in pentola.', scene: { file: 'scena-salati.webp', height: 1200, pos: '50% 50%' } },
@@ -26,11 +26,37 @@ export const PACKS_SCENE = { file: 'scena-cesto.webp', width: 960, height: 1051 
 
 // Mappa statica item_id (DB) -> capitolo, titolo di vetrina, foto. Il NOME e il PREZZO veri restano quelli del DB
 // (usati per ordine e pagamento): `title`/`sub` sono solo testo di vetrina. file: null = segnaposto, mai img rotta.
-// I tre panettoni usano la stessa foto (decisione aperta di Eros: rifotografare pistacchio e mirtilli).
+// Panettoni: 5 gusti x 2 formati = 10 prodotti distinti nel DB (migration 20261202120000), cosi' prezzo, ordine,
+// SumUp, staff e Telegram non cambiano. In vetrina una scheda per gusto (`group`) con scelta del formato (`size`).
+// Stessa foto per tutti (decisione aperta di Eros: foto per gusto).
+export const PANETTONE_GUSTI = [
+  { slug: 'tradizionale', label: 'Tradizionale' },
+  { slug: 'tre-cioccolati', label: 'Ai tre cioccolati' },
+  { slug: 'sacher', label: 'Sacher' },
+  { slug: 'caramello-salato', label: 'Caramello salato' },
+  { slug: 'cioccolato-pere', label: 'Cioccolato e pere' },
+];
+export const PANETTONE_FORMATI = [
+  { suffix: '500', label: '500 g', order: 1 },
+  { suffix: '1kg', label: '1 kg', order: 2 },
+];
+const PANETTONI_META = Object.fromEntries(
+  PANETTONE_GUSTI.flatMap((g) => PANETTONE_FORMATI.map((f) => [
+    `natale-panettone-${g.slug}-${f.suffix}`,
+    { section: 'panettoni', title: `Panettone ${g.label} ${f.label}`, sub: 'Panettone artigianale', file: 'gpt-panettone.webp', group: g.slug, groupTitle: g.label, size: f.label, sizeOrder: f.order },
+  ])),
+);
+
+// Id ritirati dalla vendita (panettoni v1, 23 €). Restano nel DB come righe storiche degli ordini, ma NON devono
+// mai comparire in vetrina, nemmeno finire in "Dispensa" come id sconosciuti se arrivassero senza riga di disponibilita'.
+export const NATALE_RETIRED_IDS = new Set([
+  'natale-panettone-classico',
+  'natale-panettone-pistacchio',
+  'natale-panettone-mirtilli',
+]);
+
 export const NATALE_ITEM_META = {
-  'natale-panettone-classico': { section: 'panettoni', title: 'Panettone Classico', sub: 'Artigianale', file: 'gpt-panettone.webp' },
-  'natale-panettone-pistacchio': { section: 'panettoni', title: 'Panettone Pistacchio', sub: 'Artigianale', file: 'gpt-panettone.webp' },
-  'natale-panettone-mirtilli': { section: 'panettoni', title: 'Panettone Mirtilli', sub: 'Artigianale', file: 'gpt-panettone.webp' },
+  ...PANETTONI_META,
   'natale-prosecco-zardetto': { section: 'vini', title: 'Porta Monticano', sub: 'Zardetto · Prosecco Brut DOC', file: 'gpt-monticano.webp' },
   'natale-prosecco-masot': { section: 'vini', title: 'Masot', sub: 'Prosecco Brut Marna Blu DOCG', file: 'gpt-masot.webp' },
   'natale-timorasso-derthona': { section: 'vini', title: 'Derthona', sub: 'Timorasso · Cantina di Tortona', file: 'gpt-derthona.webp' },
@@ -51,7 +77,7 @@ export const NATALE_ITEM_META = {
 
 // "Scelta del tricheco": PROVVISORIA, da confermare con Eros (stessa lista della bozza).
 export const NATALE_CHOICE_IDS = new Set([
-  'natale-panettone-classico',
+  'natale-panettone-tradizionale-500',
   'natale-prosecco-masot',
   'natale-birra-bock-blaze',
   'natale-formaggio-case-viso',
@@ -59,21 +85,19 @@ export const NATALE_CHOICE_IDS = new Set([
 
 // Pacchi pronti: PROVVISORI, da confermare con Eros (stessi della bozza). Il prezzo e' la somma dei prodotti del DB.
 export const NATALE_PACKS = [
-  { id: 'brindisi', name: 'Pacco Brindisi', tagline: 'Un panettone e due bollicine. Il tricheco brinda anche da solo.', hero: 'natale-panettone-classico', badge: 'Sotto i 50 €', hot: false, choice: false,
-    items: ['natale-panettone-classico', 'natale-prosecco-zardetto', 'natale-prosecco-masot'] },
+  { id: 'brindisi', name: 'Pacco Brindisi', tagline: 'Un panettone e due bollicine. Il tricheco brinda anche da solo.', hero: 'natale-panettone-tradizionale-500', badge: 'Sotto i 50 €', hot: false, choice: false,
+    items: ['natale-panettone-tradizionale-500', 'natale-prosecco-zardetto', 'natale-prosecco-masot'] },
   { id: 'tricheco', name: 'Pacco Tricheco', tagline: 'Tre birre, un salame e un brownie. Il preferito della casa.', hero: 'natale-birra-bock-blaze', badge: '', hot: true, choice: true,
     items: ['natale-birra-helles-buddy', 'natale-birra-bock-blaze', 'natale-birra-ipa-hoxie', 'natale-salame-felino', 'natale-brownies-birra'] },
   { id: 'dispensa', name: 'Dispensa del cenone', tagline: 'Il cenone si fa quasi da sé. Le lenticchie portano soldi, dicono.', hero: 'natale-formaggio-case-viso', badge: '', hot: false, choice: false,
     items: ['natale-polenta-bio', 'natale-lenticchie-brezzo', 'natale-riso-carnaroli', 'natale-acciughe', 'natale-formaggio-case-viso', 'natale-rosso-piceno'] },
   { id: 'grande', name: 'Natale grande', tagline: 'Per fare bella figura a tavola, senza dire una parola.', hero: 'natale-timorasso-derthona', badge: '', hot: false, choice: false,
-    items: ['natale-panettone-pistacchio', 'natale-timorasso-derthona', 'natale-negramaro-pietraluna', 'natale-formaggio-case-viso', 'natale-salame-felino'] },
+    items: ['natale-panettone-tre-cioccolati-1kg', 'natale-timorasso-derthona', 'natale-negramaro-pietraluna', 'natale-formaggio-case-viso', 'natale-salame-felino'] },
 ];
 
 // Abbinamenti "Ci sta bene anche…": PROVVISORI (stessi della bozza).
 export const NATALE_SUGGESTIONS = {
-  'natale-panettone-classico': ['natale-prosecco-zardetto', 'natale-prosecco-masot'],
-  'natale-panettone-pistacchio': ['natale-prosecco-masot', 'natale-prosecco-zardetto'],
-  'natale-panettone-mirtilli': ['natale-prosecco-zardetto', 'natale-prosecco-masot'],
+  ...Object.fromEntries(Object.keys(PANETTONI_META).map((id) => [id, ['natale-prosecco-zardetto', 'natale-prosecco-masot']])),
   'natale-salame-felino': ['natale-rosso-piceno', 'natale-formaggio-case-viso'],
   'natale-formaggio-case-viso': ['natale-rosso-piceno', 'natale-timorasso-derthona'],
   'natale-birra-helles-buddy': ['natale-brownies-birra'],
@@ -83,8 +107,8 @@ export const NATALE_SUGGESTIONS = {
   'natale-polenta-bio': ['natale-salame-felino'],
   'natale-riso-carnaroli': ['natale-acciughe'],
   'natale-acciughe': ['natale-riso-carnaroli'],
-  'natale-prosecco-zardetto': ['natale-panettone-classico'],
-  'natale-prosecco-masot': ['natale-panettone-classico'],
+  'natale-prosecco-zardetto': ['natale-panettone-tradizionale-500'],
+  'natale-prosecco-masot': ['natale-panettone-tradizionale-500'],
   'natale-timorasso-derthona': ['natale-formaggio-case-viso'],
   'natale-verdicchio-marconi': ['natale-acciughe'],
   'natale-rosso-piceno': ['natale-salame-felino'],
@@ -92,12 +116,13 @@ export const NATALE_SUGGESTIONS = {
   'natale-brownies-birra': ['natale-birra-bock-blaze'],
 };
 
-// Catalogo statico SOLO per la modalita' demo di sviluppo (stessi prezzi della migration F1).
+// Catalogo statico SOLO per la modalita' demo di sviluppo (stessi prezzi delle migration F1 e panettoni v2).
 export function getDemoCatalogRows() {
   return [
-  ['natale-panettone-classico', 'Panettone artigianale classico', 23],
-  ['natale-panettone-pistacchio', 'Panettone artigianale pistacchio', 23],
-  ['natale-panettone-mirtilli', 'Panettone artigianale mirtilli', 23],
+  ...PANETTONE_GUSTI.flatMap((g) => [
+    [`natale-panettone-${g.slug}-500`, `Panettone ${g.label} 500 g`, 18.5],
+    [`natale-panettone-${g.slug}-1kg`, `Panettone ${g.label} 1 kg`, 27],
+  ]),
   ['natale-prosecco-zardetto', 'Zardetto Prosecco Brut Porta Monticano DOC', 12.5],
   ['natale-prosecco-masot', 'Masot Prosecco Brut Marna Blu DOCG', 13],
   ['natale-timorasso-derthona', 'Derthona Timorasso, Cantina di Tortona', 17],
@@ -119,7 +144,7 @@ export function getDemoCatalogRows() {
 
 /**
  * Unisce righe DB (`kitchen_menu_items`) e disponibilita' (`kitchen_menu_availability`) con la mappa
- * statica. Righe con `available === false` escluse; id non in mappa finiscono in "Dispensa" senza foto.
+ * statica. Righe con `available === false` e id ritirati (NATALE_RETIRED_IDS) escluse; id non in mappa finiscono in "Dispensa" senza foto.
  * Ritorna le sezioni NON vuote, nell'ordine di NATALE_SECTIONS.
  */
 export function buildCatalog(rows, availabilityRows = []) {
@@ -130,7 +155,7 @@ export function buildCatalog(rows, availabilityRows = []) {
   );
   const items = [];
   for (const r of Array.isArray(rows) ? rows : []) {
-    if (!r || typeof r.item_id !== 'string' || unavailable.has(r.item_id)) continue;
+    if (!r || typeof r.item_id !== 'string' || unavailable.has(r.item_id) || NATALE_RETIRED_IDS.has(r.item_id)) continue;
     const price = Number(r.price);
     if (!Number.isFinite(price) || price < 0) continue;
     const meta = NATALE_ITEM_META[r.item_id] ?? { section: 'dispensa', file: null };
@@ -143,6 +168,10 @@ export function buildCatalog(rows, availabilityRows = []) {
       title: meta.title ?? name,
       sub: meta.sub ?? '',
       choice: NATALE_CHOICE_IDS.has(r.item_id),
+      group: meta.group ?? null,
+      groupTitle: meta.groupTitle ?? null,
+      size: meta.size ?? null,
+      sizeOrder: meta.sizeOrder ?? 0,
       photo: meta.file ? `${IMG}${meta.file}` : null,
       photoSmall: meta.file ? `${IMG}s/${meta.file}` : null,
     });
@@ -154,6 +183,30 @@ export function buildCatalog(rows, availabilityRows = []) {
 
 export function catalogItems(sections) {
   return sections.flatMap((s) => s.items);
+}
+
+/**
+ * Raggruppa gli item di una sezione in "schede di vetrina": gli item con `group` (es. i panettoni dello stesso
+ * gusto) diventano UNA scheda con i formati ordinati (`items`, dal piu' piccolo); gli altri restano una scheda
+ * singola. L'ordine e' quello della prima comparsa. `key` = gruppo o id, `choice` se lo e' un suo formato.
+ */
+export function groupSectionItems(items) {
+  const out = [];
+  const byGroup = new Map();
+  for (const it of Array.isArray(items) ? items : []) {
+    if (!it) continue;
+    if (!it.group) { out.push({ key: it.id, group: null, title: it.title, sub: it.sub, choice: !!it.choice, photo: it.photo, items: [it] }); continue; }
+    let g = byGroup.get(it.group);
+    if (!g) {
+      g = { key: `grp-${it.group}`, group: it.group, title: it.groupTitle ?? it.title, sub: it.sub, choice: false, photo: it.photo, items: [] };
+      byGroup.set(it.group, g);
+      out.push(g);
+    }
+    g.items.push(it);
+    g.choice = g.choice || !!it.choice;
+  }
+  for (const g of byGroup.values()) g.items.sort((a, b) => a.sizeOrder - b.sizeOrder);
+  return out;
 }
 
 /** Righe del carrello in ordine di inserimento: solo id del catalogo, qty intere >= 1. */
@@ -230,8 +283,9 @@ export function buildIndex(sections, cart, packsCount = 0) {
   }
   for (const s of sections) {
     let inCart = 0;
+    const cards = groupSectionItems(s.items).length; // una scheda per gusto, non una per formato
     for (const i of s.items) inCart += Number.isInteger(cart?.[i.id]) && cart[i.id] > 0 ? cart[i.id] : 0;
-    entries.push({ id: s.id, roman: s.roman, label: s.label, short: s.short, sub: `${s.items.length} ${s.items.length === 1 ? 'prodotto' : 'prodotti'}`, inCart });
+    entries.push({ id: s.id, roman: s.roman, label: s.label, short: s.short, sub: `${cards} ${cards === 1 ? 'prodotto' : 'prodotti'}`, inCart });
   }
   return entries;
 }

@@ -626,3 +626,13 @@
 .nv-page .nv-fine{max-width:1520px}
 .nv-page .nv-shop{grid-template-columns:216px minmax(0,1fr) 360px}
 }
+
+/* Scheda "un gusto, due formati" (panettoni): selettore formato a due bottoni grandi, impilati (mobile 390/430) */
+.nv-page .nv-sizes{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+.nv-page .nv-size{position:relative;display:flex;align-items:baseline;justify-content:space-between;gap:6px;width:100%;min-height:48px;padding:6px 10px;border:2px solid var(--ink);background:transparent;color:var(--ink);border-radius:0;text-align:left;font-family:var(--display);text-transform:uppercase;letter-spacing:.05em;cursor:pointer}
+.nv-page .nv-size b{font-weight:400;font-size:19px;line-height:1}
+.nv-page .nv-size span{font-family:var(--text);font-size:17px;font-weight:600;letter-spacing:0;text-transform:none;white-space:nowrap}
+.nv-page .nv-size.nv-on{background:var(--ink);color:var(--paper);box-shadow:3px 3px 0 var(--red)}
+.nv-page .nv-size:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.nv-page .nv-size .nv-sz-q{position:absolute;top:-9px;right:-6px;background:var(--tape);color:var(--ink);border:2px solid var(--ink);font-family:var(--display);font-style:normal;font-size:13px;line-height:1;padding:3px 5px 2px;letter-spacing:.04em}
+.nv-page .nv-flavor .nv-ctl{margin-top:10px}
