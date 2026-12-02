@@ -113,7 +113,9 @@ function VerifyingView({ text = 'Stiamo verificando il pagamento…' }) {
   );
 }
 
-// Testo privacy da approvare da Eros. Dati del titolare copiati da KitchenPrivacy.jsx (2026-11-30).
+// Informativa del pacco (GDPR art. 13), completata in F3 il 2026-12-02. Dati del titolare copiati da
+// KitchenPrivacy.jsx. Durate verificate sulle migration: telefono e biglietto 20261129120000, nome 20261030140000.
+// Testo da far rivedere a un consulente privacy.
 const PRIVACY_EMAIL = 'thewalrus.melegnano@gmail.com';
 
 function PrivacyPanel({ onClose }) {
@@ -130,13 +132,14 @@ function PrivacyPanel({ onClose }) {
         </div>
         <div className="nv-privbody">
           <p><b>Chi tratta i tuoi dati.</b> Il titolare del trattamento è il locale: Ci.Na. S.n.c. di Nanni Marco &amp; C., P.IVA 07521420963, Via Monte Grappa 5/7, 20077 Melegnano (MI), email <a href={`mailto:${PRIVACY_EMAIL}`}>{PRIVACY_EMAIL}</a>.</p>
-          <p><b>Quali dati.</b> Nome, numero di telefono, biglietto regalo (se lo scrivi) e contenuto del tuo ordine.</p>
-          <p><b>Perché.</b> Per preparare il pacco e contattarti su WhatsApp per il ritiro.</p>
-          <p><b>Pagamento.</b> Lo gestisce SumUp. Il locale non vede i dati della tua carta.</p>
+          <p><b>Quali dati.</b> Nome, numero di telefono, biglietto regalo (se lo scrivi), contenuto del tuo ordine ed esito del pagamento.</p>
+          <p><b>Perché e su quale base.</b> Per preparare il pacco, farti pagare e scriverti su WhatsApp per il ritiro: servono per il servizio che chiedi (esecuzione del contratto). Ordine e importi li conserviamo anche per gli obblighi fiscali e contabili (obbligo di legge).</p>
+          <p><b>Pagamento.</b> Lo gestisce SumUp. Il locale non vede i dati della tua carta, riceve solo l'esito del pagamento.</p>
           <p><b>Chi li vede.</b> Il nome, il biglietto regalo e il telefono arrivano anche allo staff che prepara i pacchi, con un messaggio Telegram interno, solo per scriverti su WhatsApp per il ritiro.</p>
-          <p><b>Quanto li teniamo.</b> Telefono e biglietto regalo vengono cancellati in automatico dopo 30 giorni dall'ordine.</p>
-          <p><b>Fornitori.</b> Per far funzionare il servizio ci appoggiamo a Supabase (database), Vercel (hosting del sito), SumUp (pagamenti) e Telegram (avviso interno allo staff). Non vendiamo i tuoi dati.</p>
-          <p><b>Richieste.</b> Per vedere, correggere o far cancellare i tuoi dati scrivi a <a href={`mailto:${PRIVACY_EMAIL}`}>{PRIVACY_EMAIL}</a> indicando il codice ordine e il nome usato. Puoi anche fare reclamo al Garante per la protezione dei dati personali: <a href="https://www.garanteprivacy.it" target="_blank" rel="noopener noreferrer">garanteprivacy.it</a>.</p>
+          <p><b>Quanto li teniamo.</b> Nome, telefono e biglietto regalo vengono cancellati in automatico dopo 30 giorni dall'ordine. Contenuto dell'ordine e importi restano per il tempo previsto dalla legge sugli obblighi fiscali (10 anni).</p>
+          <p><b>Cookie e memoria del browser.</b> Nessun cookie di tracciamento, nessuna pubblicità, nessuna profilazione. Il telefono ricorda solo il pacco mentre lo componi, il codice del tuo ordine e una sessione anonima tecnica (senza email né password) che collega l'ordine al tuo telefono.</p>
+          <p><b>Fornitori.</b> Per far funzionare il servizio ci appoggiamo a Supabase (database), Vercel (hosting del sito), SumUp (pagamenti) e Telegram (avviso interno allo staff), che trattano i dati per nostro conto. Alcuni possono trattarli anche fuori dall'Unione Europea (per esempio negli Stati Uniti): in quel caso il trasferimento avviene con le garanzie previste dal GDPR (decisione di adeguatezza o clausole contrattuali standard). Non vendiamo i tuoi dati.</p>
+          <p><b>I tuoi diritti.</b> Puoi chiedere di accedere ai tuoi dati, correggerli, cancellarli, limitarne l'uso, opporti al trattamento e riceverli in un formato leggibile (portabilità). Scrivi a <a href={`mailto:${PRIVACY_EMAIL}`}>{PRIVACY_EMAIL}</a> indicando il codice ordine e il nome usato. Puoi anche fare reclamo al Garante per la protezione dei dati personali: <a href="https://www.garanteprivacy.it" target="_blank" rel="noopener noreferrer">garanteprivacy.it</a>.</p>
         </div>
       </div>
     </div>
