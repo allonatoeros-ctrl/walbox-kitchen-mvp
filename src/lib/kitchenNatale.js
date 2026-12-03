@@ -116,6 +116,87 @@ export const NATALE_SUGGESTIONS = {
   'natale-brownies-birra': ['natale-birra-bock-blaze'],
 };
 
+// ── Scorte (contatore panettoni, migration 20261203130000) ──
+// La RPC pubblica `kitchen_natale_stock_left()` restituisce { item_id, stock_total, sold, left_count } SOLO per i
+// prodotti con scorta. Un prodotto senza riga e' ILLIMITATO. Se la RPC fallisce non c'e' nessun limite in vetrina
+// (il server protegge comunque con `sold_out`).
+export const NATALE_STOCK_LAST_MAX = 3; // da 1 a 3 pezzi: "Ultimi N"
+
+/** Righe RPC -> mappa { item_id: { total, left } }. Righe malformate scartate; non-array = nessun limite. */
+export function buildStockMap(rows) {
+  const out = {};
+  for (const r of Array.isArray(rows) ? rows : []) {
+    if (!r || typeof r.item_id !== 'string' || !r.item_id) continue;
+    const left = Number(r.left_count);
+    if (!Number.isFinite(left)) continue;
+    const total = Number(r.stock_total);
+    const leftN = Math.max(0, Math.floor(left));
+    out[r.item_id] = { total: Number.isFinite(total) ? Math.max(0, Math.floor(total)) : leftN, left: leftN };
+  }
+  return out;
+}
+
+/** Pezzi rimasti di un prodotto; `null` = illimitato (nessuna riga di scorta). */
+export function piecesLeft(stock, id) {
+  const e = stock && typeof stock === 'object' ? stock[id] : null;
+  return e && Number.isFinite(e.left) ? e.left : null;
+}
+
+/** 'unlimited' | 'out' (0 pezzi) | 'last' (1..3) | 'ok'. */
+export function stockStatus(left) {
+  if (left == null) return 'unlimited';
+  if (left <= 0) return 'out';
+  return left <= NATALE_STOCK_LAST_MAX ? 'last' : 'ok';
+}
+
+/** Scritta da mostrare sul formato: "Esaurito", "Ultimi N" o null. */
+export function stockLabel(left) {
+  const st = stockStatus(left);
+  if (st === 'out') return 'Esaurito';
+  if (st === 'last') return `Ultimi ${left}`;
+  return null;
+}
+
+/** Si puo' aggiungere un altro pezzo? Conta anche quelli gia' nel carrello. */
+export function canAddOne(stock, cart, id) {
+  const left = piecesLeft(stock, id);
+  if (left == null) return true;
+  const inCart = Number.isInteger(cart?.[id]) && cart[id] > 0 ? cart[id] : 0;
+  return inCart < left;
+}
+
+/** Porta le quantita' del carrello al massimo disponibile (0 = riga tolta). Stesso oggetto se non cambia nulla. */
+export function clampCartToStock(cart, stock) {
+  if (!cart || typeof cart !== 'object') return cart;
+  let next = null;
+  for (const [id, qty] of Object.entries(cart)) {
+    const left = piecesLeft(stock, id);
+    if (left == null || !(qty > left)) continue;
+    next = next ?? { ...cart };
+    if (left < 1) delete next[id];
+    else next[id] = left;
+  }
+  return next ?? cart;
+}
+
+/**
+ * Un pacco pronto si puo' prendere? Ritorna null (si puo') oppure { itemId, reason, label }:
+ * 'out' = un panettone e' finito; 'short' = ce ne sono meno di quanti ne servono (anche contando il tuo pacco).
+ */
+export function packStockBlock(pack, stock, cart = {}) {
+  const need = new Map();
+  for (const l of pack?.lines ?? []) need.set(l.id, (need.get(l.id) ?? 0) + 1);
+  for (const [id, n] of need) {
+    const left = piecesLeft(stock, id);
+    if (left == null) continue;
+    if (left < 1) return { itemId: id, reason: 'out', label: 'Panettone finito' };
+    if (n > left) return { itemId: id, reason: 'short', label: 'Panettone quasi finito' };
+    const inCart = Number.isInteger(cart?.[id]) && cart[id] > 0 ? cart[id] : 0;
+    if (inCart + n > left) return { itemId: id, reason: 'short', label: 'Ultimo pezzo già nel tuo pacco' };
+  }
+  return null;
+}
+
 // Catalogo statico SOLO per la modalita' demo di sviluppo (stessi prezzi delle migration F1 e panettoni v2).
 export function getDemoCatalogRows() {
   return [
@@ -140,6 +221,31 @@ export function getDemoCatalogRows() {
   ['natale-birra-bock-blaze', 'Birra artigianale Bock (Blaze)', 10],
   ['natale-birra-ipa-hoxie', 'Birra artigianale IPA (Hoxie)', 10],
   ].map(([item_id, name, price]) => ({ item_id, name, price }));
+}
+
+// D5 (03/12): Sacher, Caramello salato e Cioccolato e pere esistono solo da 500 g. Come in produzione, il 1 kg
+// e' una riga di disponibilita' `available = false`, non una riga mancante del catalogo.
+export const NATALE_REMOVED_1KG_IDS = [
+  'natale-panettone-sacher-1kg',
+  'natale-panettone-caramello-salato-1kg',
+  'natale-panettone-cioccolato-pere-1kg',
+];
+export function getDemoAvailabilityRows() {
+  return NATALE_REMOVED_1KG_IDS.map((item_id) => ({ item_id, available: false }));
+}
+
+// Pezzi finti per la demo: un gusto del tutto esaurito (Sacher), un formato esaurito (Tradizionale 500 g, che
+// blocca il Pacco Brindisi), qualche "Ultimi N" e il resto con scorta piena.
+export function getDemoStockRows() {
+  return [
+    ['natale-panettone-tradizionale-500', 9, 0],
+    ['natale-panettone-sacher-500', 6, 0],
+    ['natale-panettone-tre-cioccolati-500', 4, 0],
+    ['natale-panettone-caramello-salato-500', 10, 7],
+    ['natale-panettone-cioccolato-pere-500', 5, 3],
+    ['natale-panettone-tradizionale-1kg', 12, 12],
+    ['natale-panettone-tre-cioccolati-1kg', 2, 2],
+  ].map(([item_id, stock_total, left_count]) => ({ item_id, stock_total, sold: stock_total - left_count, left_count }));
 }
 
 /**
@@ -414,6 +520,8 @@ const ERROR_MESSAGES = {
   unknown_menu_item: 'Un prodotto non è più disponibile. Ricarica la pagina e rifai il pacco.',
   invalid_order_items: 'Il pacco non è valido. Controlla i prodotti e riprova.',
   customer_session_required: 'Sessione scaduta. Ricarica la pagina e riprova.',
+  item_not_orderable: 'Un prodotto non è più in vendita. Ricarica la pagina e rifai il pacco.',
+  sold_out: 'Un panettone del tuo pacco è appena finito. Abbiamo aggiornato i pezzi: controlla il pacco.',
 };
 const GENERIC_ERROR = 'Qualcosa non ha funzionato. Riprova.';
 

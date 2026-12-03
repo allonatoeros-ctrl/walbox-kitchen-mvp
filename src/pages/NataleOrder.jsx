@@ -6,7 +6,9 @@ import { startSumupCheckout, useOrderPaymentFlow, useResumePendingSumup } from '
 import { shouldLeaveAfterCheck, clearAbandonedAttempt } from '../lib/sumupReturnRetry';
 import { getOnlineWindow, STATUS_PA, STATUS_POP } from '../lib/kitchenOnlineLane';
 import {
+  getDemoAvailabilityRows,
   getDemoCatalogRows,
+  getDemoStockRows,
   COVER_PHOTO,
   GIFT_NOTE_MAX,
   IMG_BASE,
@@ -18,6 +20,13 @@ import {
   buildIndex,
   buildOrderItems,
   buildPacks,
+  buildStockMap,
+  canAddOne,
+  clampCartToStock,
+  packStockBlock,
+  piecesLeft,
+  stockLabel,
+  stockStatus,
   cartCount,
   cartLines,
   cartTotalCents,
@@ -467,12 +476,12 @@ function Photo({ item, sizes, eager = false, bare = false }) {
   return bare ? img : <span className="nv-ph">{img}</span>;
 }
 
-function Stepper({ qty, label, onMinus, onPlus }) {
+function Stepper({ qty, label, onMinus, onPlus, plusDisabled = false }) {
   return (
     <div className="nv-stp" role="group" aria-label={`Quantità ${label}`}>
       <button type="button" className="nv-minus" data-act="dec" onClick={onMinus} aria-label={`Togli uno: ${label}`}>−</button>
       <span className="nv-q" data-testid="natale-qty" aria-live="polite">{qty}</span>
-      <button type="button" className="nv-plus" data-act="inc" onClick={onPlus} aria-label={`Aggiungi uno: ${label}`}>+</button>
+      <button type="button" className="nv-plus" data-act="inc" onClick={onPlus} disabled={plusDisabled} aria-label={plusDisabled ? `Non ce ne sono altri: ${label}` : `Aggiungi uno: ${label}`}>+</button>
     </div>
   );
 }
@@ -499,7 +508,7 @@ function ProductCard({ item, index, qty, onChange }) {
   );
 }
 
-function PackCard({ pack, index, total, onTake }) {
+function PackCard({ pack, index, total, onTake, block = null }) {
   const priceLabel = formatCents(pack.totalCents);
   return (
     <article className={`nv-pack${pack.hot ? ' nv-hot' : ''}`} id={`nv-pk-${pack.id}`} aria-labelledby={`nv-pkh-${pack.id}`} data-testid={`natale-pack-${pack.id}`}>
@@ -520,9 +529,15 @@ function PackCard({ pack, index, total, onTake }) {
       </ul>
       <div className="nv-pk-foot">
         <div className="nv-pk-price">{priceLabel}<small>{pack.lines.length} pezzi · scatola inclusa</small></div>
-        <button type="button" className="nv-take" onClick={() => onTake(pack)} aria-label={`Prendi il ${pack.name}, ${priceLabel}`} data-testid={`natale-take-${pack.id}`}>
-          Prendi questo pacco
-        </button>
+        {block ? (
+          <button type="button" className="nv-take nv-take-off" disabled aria-label={`${pack.name} non disponibile: ${block.label}`} data-testid={`natale-take-${pack.id}`}>
+            {block.label}
+          </button>
+        ) : (
+          <button type="button" className="nv-take" onClick={() => onTake(pack)} aria-label={`Prendi il ${pack.name}, ${priceLabel}`} data-testid={`natale-take-${pack.id}`}>
+            Prendi questo pacco
+          </button>
+        )}
       </div>
     </article>
   );
@@ -553,56 +568,82 @@ function IndexList({ entries, cur, onGo }) {
 // Scheda "un gusto, due formati" (panettoni): il selettore sceglie il prodotto su cui agisce lo stepper.
 // Selezione iniziale = formato gia' nel carrello (se ce ne sono due, il piu' grande ha la precedenza solo se
 // il piccolo non c'e'); un tocco dell'utente vince. Sui due bottoni compare la quantita' gia' nel pacco.
-function FlavorCard({ card, index, cart, onChange }) {
+function FlavorCard({ card, index, cart, stock, onChange }) {
   const [picked, setPicked] = useState(null);
   const sizes = card.items;
+  const leftOf = (i) => piecesLeft(stock, i.id);
+  const isOut = (i) => stockStatus(leftOf(i)) === 'out';
+  const allOut = sizes.every(isOut);
   const inCartFirst = sizes.find((i) => (cart[i.id] ?? 0) > 0);
-  const item = sizes.find((i) => i.id === picked) ?? inCartFirst ?? sizes[0];
+  const pickedItem = sizes.find((i) => i.id === picked && !isOut(i));
+  const item = pickedItem ?? inCartFirst ?? sizes.find((i) => !isOut(i)) ?? sizes[0];
   const qty = cart[item.id] ?? 0;
   const label = `${card.title} ${item.size}`;
+  const left = leftOf(item);
+  const itemOut = isOut(item);
+  const canMore = canAddOne(stock, cart, item.id);
+  const lastLabel = stockLabel(left);
   return (
-    <article className="nv-prod nv-flavor" id={`nv-p-${card.key}`} data-testid={`natale-flavor-${card.group}`}>
+    <article className={`nv-prod nv-flavor${allOut ? ' nv-soldout' : ''}`} id={`nv-p-${card.key}`} data-testid={`natale-flavor-${card.group}`}>
       <div className="nv-plate"><Photo item={item} sizes="(min-width:1100px) 140px, 128px" /></div>
       <div className="nv-cap">
         <div className="nv-fig">N° {pad2(index)}</div>
         <h3>{card.title}</h3>
         {card.sub ? <p className="nv-sub">{card.sub}</p> : null}
-        {card.choice ? <span className="nv-pill">Scelta del tricheco</span> : null}
-        <div className="nv-sizes" role="radiogroup" aria-label={`Formato: ${card.title}`}>
-          {sizes.map((s) => {
-            const on = s.id === item.id;
-            const q = cart[s.id] ?? 0;
-            return (
-              <button
-                key={s.id}
-                type="button"
-                role="radio"
-                aria-checked={on}
-                className={`nv-size${on ? ' nv-on' : ''}`}
-                data-testid={`natale-size-${s.id}`}
-                onClick={() => setPicked(s.id)}
-                aria-label={`${s.size}, ${formatEuro(s.price)}${q > 0 ? `, ${q} nel pacco` : ''}`}
-              >
-                <b>{s.size}</b>
-                <span>{formatEuro(s.price)}</span>
-                {q > 0 ? <i className="nv-sz-q" aria-hidden="true">× {q}</i> : null}
-              </button>
-            );
-          })}
-        </div>
+        {card.choice && !allOut ? <span className="nv-pill">Scelta del tricheco</span> : null}
+        {allOut ? <span className="nv-pill nv-pill-out" data-testid={`natale-soldout-${card.group}`}>Esaurito</span> : null}
+        {sizes.length > 1 ? (
+          <div className="nv-sizes" role="radiogroup" aria-label={`Formato: ${card.title}`}>
+            {sizes.map((s) => {
+              const on = s.id === item.id;
+              const q = cart[s.id] ?? 0;
+              const sl = leftOf(s);
+              const out = stockStatus(sl) === 'out';
+              const tag = stockLabel(sl);
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={on}
+                  disabled={out}
+                  className={`nv-size${on ? ' nv-on' : ''}${out ? ' nv-size-out' : ''}`}
+                  data-testid={`natale-size-${s.id}`}
+                  onClick={() => setPicked(s.id)}
+                  aria-label={out ? `${s.size}, esaurito` : `${s.size}, ${formatEuro(s.price)}${tag ? `, ${tag.toLowerCase()}` : ''}${q > 0 ? `, ${q} nel pacco` : ''}`}
+                >
+                  <b>{s.size}</b>
+                  <span>{out ? 'Esaurito' : formatEuro(s.price)}</span>
+                  {!out && tag ? <em className="nv-sz-left">{tag}</em> : null}
+                  {q > 0 ? <i className="nv-sz-q" aria-hidden="true">× {q}</i> : null}
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          // Un solo formato (D5: Sacher, Caramello salato, Cioccolato e pere solo da 500 g): niente scelta.
+          <p className="nv-onesize" data-testid={`natale-onesize-${card.group}`}>
+            <b>{item.size}</b>
+            <span>{itemOut ? 'Esaurito' : formatEuro(item.price)}</span>
+            {!itemOut && lastLabel ? <em className="nv-sz-left">{lastLabel}</em> : null}
+          </p>
+        )}
         <span className="nv-ctl" data-ctl={item.id}>
-          {qty < 1 ? (
+          {itemOut ? (
+            <button type="button" className="nv-add nv-add-off" disabled data-testid={`natale-out-${item.id}`} aria-label={`${label}: esaurito`}>Esaurito</button>
+          ) : qty < 1 ? (
             <button type="button" className="nv-add" data-act="add" onClick={() => onChange(item.id, 1)} aria-label={`Aggiungi ${label} al pacco`}>Aggiungi</button>
           ) : (
-            <Stepper qty={qty} label={label} onMinus={() => onChange(item.id, -1)} onPlus={() => onChange(item.id, 1)} />
+            <Stepper qty={qty} label={label} onMinus={() => onChange(item.id, -1)} onPlus={() => onChange(item.id, 1)} plusDisabled={!canMore} />
           )}
         </span>
+        {!itemOut && qty > 0 && !canMore ? <p className="nv-limit">Hai preso {qty === 1 ? 'l’ultimo pezzo' : `gli ultimi ${qty} pezzi`}.</p> : null}
       </div>
     </article>
   );
 }
 
-function CartBody({ lines, count, totalCents, suggestions, banner, flashId, variant, onChange, onDismiss, onBack }) {
+function CartBody({ lines, count, totalCents, suggestions, banner, flashId, variant, stock, cart, onChange, onDismiss, onBack }) {
   if (count < 1) return <p className="nv-empty">Il pacco è vuoto. Il tricheco aspetta.</p>;
   return (
     <>
@@ -611,7 +652,7 @@ function CartBody({ lines, count, totalCents, suggestions, banner, flashId, vari
         <div key={item.id} className={`nv-line${flashId === item.id ? ' nv-new' : ''}`}>
           <span className="nv-ph"><Photo item={item} sizes="56px" bare /></span>
           <div><div className="nv-nm">{item.title}</div><div className="nv-pr">{formatCents(lineCents)}</div></div>
-          <Stepper qty={qty} label={item.title} onMinus={() => onChange(item.id, -1)} onPlus={() => onChange(item.id, 1)} />
+          <Stepper qty={qty} label={item.title} onMinus={() => onChange(item.id, -1)} onPlus={() => onChange(item.id, 1)} plusDisabled={!canAddOne(stock, cart, item.id)} />
         </div>
       ))}
       {suggestions.length > 0 ? (
@@ -654,6 +695,23 @@ function CartFoot({ count, totalCents, variant, onNext, onToPacks }) {
   );
 }
 
+// Pezzi rimasti dei panettoni. Mai lancia: se la RPC fallisce ritorna {} = nessun limite in vetrina
+// (il server protegge comunque con `sold_out`).
+async function fetchStock(demo) {
+  if (DEV_DEMO && demo) return buildStockMap(getDemoStockRows());
+  try {
+    const { data, error } = await supabase.rpc('kitchen_natale_stock_left');
+    if (error) {
+      console.warn('[Walbox] natale: pezzi rimasti non letti', error);
+      return null;
+    }
+    return buildStockMap(data);
+  } catch (err) {
+    console.warn('[Walbox] natale: pezzi rimasti non letti', err);
+    return null;
+  }
+}
+
 function OrderFlow({ demo }) {
   const [load, setLoad] = useState({ state: 'loading', sections: [] });
   const [loadAttempt, setLoadAttempt] = useState(0);
@@ -667,6 +725,8 @@ function OrderFlow({ demo }) {
   const [submit, setSubmit] = useState({ state: 'idle', message: '' });
   const [demoDone, setDemoDone] = useState(false);
   const [closedByRpc, setClosedByRpc] = useState(false);
+  // Pezzi rimasti dei panettoni ({} = nessun limite: RPC non ancora letta o fallita).
+  const [stock, setStock] = useState({});
   // null | 'pacco' | 'dati' | 'idx'
   const [overlay, setOverlay] = useState(null);
   const [cur, setCur] = useState('inizio');
@@ -709,7 +769,7 @@ function OrderFlow({ demo }) {
         let sections;
         if (DEV_DEMO && demo) {
           open = true;
-          sections = buildCatalog(getDemoCatalogRows());
+          sections = buildCatalog(getDemoCatalogRows(), getDemoAvailabilityRows());
         } else {
           const [stateRes, itemsRes, availRes] = await Promise.all([
             supabase.from('kitchen_service_state').select('is_open').eq('venue_id', NATALE_VENUE_ID).maybeSingle(),
@@ -723,7 +783,10 @@ function OrderFlow({ demo }) {
           open = stateRes.data?.is_open === true;
           sections = buildCatalog(itemsRes.data, availRes.error ? [] : availRes.data);
         }
+        const stockMap = await fetchStock(demo);
         if (cancelled) return;
+        // Lettura fallita: si tiene l'ultimo dato buono (all'inizio {} = nessun limite).
+        if (stockMap) setStock(stockMap);
         if (!restoredRef.current) {
           restoredRef.current = true;
           const saved = loadStoredCart(store(), new Set(catalogItems(sections).map((i) => i.id)));
@@ -754,12 +817,27 @@ function OrderFlow({ demo }) {
     return () => window.removeEventListener('pageshow', onShow);
   }, []);
 
+  const refreshStock = useCallback(async () => {
+    const m = await fetchStock(demo);
+    if (m) setStock(m);
+  }, [demo]);
+
+  // Tornando sulla pagina (scheda di nuovo visibile) i pezzi rimasti si rileggono.
+  useEffect(() => {
+    const onVis = () => { if (document.visibilityState === 'visible') refreshStock(); };
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
+  }, [refreshStock]);
+
   const items = useMemo(() => catalogItems(load.sections), [load.sections]);
   const packs = useMemo(() => buildPacks(items), [items]);
   const count = cartCount(cart);
   const totalCents = cartTotalCents(cart, items);
   const lines = useMemo(() => cartLines(cart, items), [cart, items]);
-  const suggestions = useMemo(() => suggestCart(cart, items, dismissed), [cart, items, dismissed]);
+  const suggestions = useMemo(
+    () => suggestCart(cart, items, dismissed).filter((p) => canAddOne(stock, cart, p.id)),
+    [cart, items, dismissed, stock],
+  );
   const indexEntries = useMemo(() => buildIndex(load.sections, cart, packs.length), [load.sections, cart, packs.length]);
   const showCatalog = load.state === 'ready' && !closedByRpc && !demoDone;
   // N° progressivo di vetrina: stesso ordine in cui i prodotti compaiono nei capitoli.
@@ -790,9 +868,20 @@ function OrderFlow({ demo }) {
     pulse(barRef);
     pulse(cartpRef);
   }, []);
+  // Se i pezzi rimasti scendono sotto quelli nel pacco (altri clienti hanno comprato), il pacco si adegua.
+  useEffect(() => {
+    const clamped = clampCartToStock(cart, stock);
+    if (clamped === cart) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setCart(clamped);
+    toast('Un panettone è finito: abbiamo aggiornato il pacco');
+  }, [cart, stock, toast]);
+
   useEffect(() => () => { window.clearTimeout(toastTimer.current); window.clearTimeout(flashTimer.current); }, []);
 
   const changeQty = useCallback((id, delta) => {
+    // Non si supera quanto resta in magazzino (conta anche quello gia nel pacco).
+    if (delta > 0 && !canAddOne(stock, cart, id)) return;
     setCart((prev) => {
       const next = { ...prev };
       const q = (next[id] ?? 0) + delta;
@@ -814,7 +903,7 @@ function OrderFlow({ demo }) {
     // Se il tocco era sul controllo del prodotto (Aggiungi <-> -/+ si sostituiscono), il fuoco lo segue.
     const owner = document.activeElement?.closest?.('[data-ctl]')?.getAttribute('data-ctl');
     pendingFocus.current = owner === id ? { id, want: delta > 0 ? 'inc' : (((cart[id] ?? 0) + delta) < 1 ? 'add' : 'dec') } : null;
-  }, [cart, items, toast]);
+  }, [cart, items, stock, toast]);
 
   // Dopo ogni render: se un pulsante e' stato sostituito (Aggiungi <-> -/+) il fuoco torna sul controllo giusto.
   useEffect(() => {
@@ -857,6 +946,7 @@ function OrderFlow({ demo }) {
     const now = Date.now();
     // Doppio tap: lo stesso pacco ripreso entro 900 ms non raddoppia.
     if (shouldIgnorePackTap(lastTakeRef.current, pack.id, now)) return;
+    if (packStockBlock(pack, stock, cart)) return; // panettone finito: il pulsante e gia spento
     lastTakeRef.current = { id: pack.id, at: now };
     const nextCart = addPackToCart(cart, pack);
     setCart(nextCart);
@@ -864,7 +954,7 @@ function OrderFlow({ demo }) {
     setSubmit((s) => (s.state === 'error' || s.state === 'expired' ? { state: 'idle', message: '' } : s));
     if (desktopRef.current) toast(`+ ${pack.name} · Totale ${formatCents(cartTotalCents(nextCart, items))}`);
     else openOverlay('pacco');
-  }, [cart, items, toast, openOverlay]);
+  }, [cart, items, stock, toast, openOverlay]);
 
   useEffect(() => {
     const onPop = () => {
@@ -1043,6 +1133,11 @@ function OrderFlow({ demo }) {
       const mapped = mapNataleError(err);
       if (mapped.code === 'kitchen_closed') {
         setClosedByRpc(true);
+      } else if (mapped.code === 'sold_out' || mapped.code === 'item_not_orderable') {
+        // Il server ha rifiutato: si rileggono i pezzi, la vetrina e il pacco si adeguano.
+        requestRef.current = { fp: null, id: null };
+        setSubmit({ state: 'error', message: mapped.message });
+        refreshStock();
       } else if (stage === 'checkout') {
         setSubmit({ state: 'error', message: 'Pagamento non riuscito. Riprova.' });
       } else {
@@ -1087,7 +1182,7 @@ function OrderFlow({ demo }) {
       openOverlay('dati');
     }
   };
-  const cartProps = { lines, count, totalCents, suggestions, banner: lastPack, flashId, onChange: changeQty, onDismiss: dismissSuggestion, onBack: closeOverlay };
+  const cartProps = { lines, count, totalCents, suggestions, stock, cart, banner: lastPack, flashId, onChange: changeQty, onDismiss: dismissSuggestion, onBack: closeOverlay };
 
   const noPacks = packs.length === 0;
   const sheetOpen = shownOverlay === 'pacco' || shownOverlay === 'dati';
@@ -1152,7 +1247,7 @@ function OrderFlow({ demo }) {
               </div>
               <ul className="nv-packs">
                 {packs.map((pk, i) => (
-                  <li key={pk.id}><PackCard pack={pk} index={i + 1} total={packs.length} onTake={takePack} /></li>
+                  <li key={pk.id}><PackCard pack={pk} index={i + 1} total={packs.length} onTake={takePack} block={packStockBlock(pk, stock, cart)} /></li>
                 ))}
               </ul>
               <p className="nv-pk-note">Il prezzo del pacco è la somma dei prodotti. Niente sconti, niente trucchi: la scatola ce la mettiamo noi.</p>
@@ -1189,7 +1284,7 @@ function OrderFlow({ demo }) {
                   {(cardsBySection.get(sec.id) ?? []).map((card) => (
                     <li key={card.key}>
                       {card.group ? (
-                        <FlavorCard card={card} index={numbers.get(card.key)} cart={cart} onChange={changeQty} />
+                        <FlavorCard card={card} index={numbers.get(card.key)} cart={cart} stock={stock} onChange={changeQty} />
                       ) : (
                         <ProductCard item={card.items[0]} index={numbers.get(card.key)} qty={cart[card.items[0].id] ?? 0} onChange={changeQty} />
                       )}

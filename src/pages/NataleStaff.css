@@ -129,3 +129,15 @@
   .nstaff-filter { padding: 0 16px; }
   .nstaff-list { grid-template-columns: repeat(2, 1fr); align-items: start; }
 }
+
+/* Pezzi rimasti (contatore panettoni) */
+.nstaff-stock { margin: 0 16px 12px; padding: 12px; border: 1px solid var(--n-line); border-radius: 10px; background: var(--n-panel); }
+.nstaff-stock-title { display: block; font-size: 11px; font-weight: 900; letter-spacing: 0.18em; color: var(--n-muted); text-transform: uppercase; margin-bottom: 8px; }
+.nstaff-stock-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr; gap: 6px; }
+.nstaff-stock-list li { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 15px; font-weight: 700; }
+.nstaff-stock-list li strong { font-family: var(--n-display); font-size: 20px; letter-spacing: 0.02em; color: var(--n-yellow); white-space: nowrap; }
+.nstaff-stock-list li.is-last strong { color: var(--n-brick); }
+.nstaff-stock-list li.is-out { color: var(--n-muted); }
+.nstaff-stock-list li.is-out strong { color: var(--n-brick); }
+@media (min-width: 560px) { .nstaff-stock-list { grid-template-columns: 1fr 1fr; column-gap: 24px; } }
+.nstaff-stock .nstaff-note { margin: 4px 0 0; text-align: left; font-size: 14px; }

@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { getDemoStockRows } from './kitchenNatale.js';
 import {
+  buildStaffStockList,
   buildStaffOrders,
   normalizeStaffGiftNote,
   FILTERS,
@@ -223,4 +225,24 @@ test('demo: c\'e\' un ordine rimborsato', () => {
   const built = buildStaffOrders(orders, pickups);
   const r = built.find((o) => o.id === 'DEMO-STAFF-8');
   assert.ok(r && r.refunded && r.phone);
+});
+
+test('staff scorte: 7 panettoni con nome leggibile e rimasti/totale, in ordine gusto/formato', () => {
+  const list = buildStaffStockList(getDemoStockRows());
+  assert.equal(list.length, 7);
+  assert.deepEqual(list.map((x) => x.label), [
+    'Tradizionale 500 g', 'Tradizionale 1 kg', 'Ai tre cioccolati 500 g', 'Ai tre cioccolati 1 kg',
+    'Sacher 500 g', 'Caramello salato 500 g', 'Cioccolato e pere 500 g',
+  ]);
+  const sacher = list.find((x) => x.itemId === 'natale-panettone-sacher-500');
+  assert.equal(sacher.left, 0);
+  assert.equal(sacher.total, 6);
+});
+
+test('staff scorte: RPC vuota/errore o righe malformate = lista vuota, mai eccezioni', () => {
+  assert.deepEqual(buildStaffStockList(null), []);
+  assert.deepEqual(buildStaffStockList([]), []);
+  assert.deepEqual(buildStaffStockList([null, { item_id: 3 }, { item_id: 'x', left_count: 'no' }]), []);
+  const odd = buildStaffStockList([{ item_id: 'natale-altro', stock_total: 4, left_count: -1 }]);
+  assert.deepEqual(odd, [{ itemId: 'natale-altro', label: 'natale-altro', left: 0, total: 4 }]);
 });
