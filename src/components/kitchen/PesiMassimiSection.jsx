@@ -103,6 +103,10 @@ const OBJECT_POSITION_BY_ID = {
   'item-009': '100% 62%',
   'item-010': '100% 62%',
   'item-011': '100% 62%',
+  // SPECIAL (2026-12-03): foto con il piatto in basso al centro, 4:3 senza zoom.
+  'item-067': '50% 66%', // Box Cotechino: scatola al centro
+  'item-068': '60% 72%',
+  'item-069': '60% 72%',
 };
 // Scheda compatta: riquadro stretto, il panino sta nella metà destra della foto quadrata (scatola Walrus a sinistra).
 const COMPACT_OBJECT_POSITION = '72% 62%';
@@ -112,6 +116,9 @@ const PHOTO_ZOOM_BY_ID = {
   'item-009': 1,
   'item-010': 1,
   'item-011': 1,
+  'item-067': 1,
+  'item-068': 1,
+  'item-069': 1,
 };
 // Foto ingrandita (doppio tocco): ogni Peso Massimo ha la sua frase, mai la stessa del vicino.
 const ZOOM_QUOTE_BY_ID = {
@@ -119,6 +126,9 @@ const ZOOM_QUOTE_BY_ID = {
   'item-010': 'SÌ, È GRANDE COSÌ DAVVERO.', // Pastrami
   'item-011': 'NON LECCARE LO SCHERMO.', // Brisket
   'item-018': 'PESO MASSIMO. FAME ZERO.', // Box Pulled Pork
+  'item-067': 'IL CAPODANNO NON ASPETTA.', // Box Cotechino
+  'item-068': 'LA FORTUNA SI MANGIA.', // Cotechino Sfacciato
+  'item-069': 'PICCANTE, E SE NE VANTA.', // Hot Dog Indiavolato
 };
 // H7: dopo l'aggiunta il pulsante mostra "AGGIUNTO ✓" ed e' spento per questo tempo (niente doppio tap = 2 menu).
 const ADDED_FLASH_MS = 1500;
@@ -175,7 +185,11 @@ export default function PesiMassimiSection({
   featuredTag = null,
   onRemove,
   qtyById,
+  variant = null,
 }) {
+  // `variant="special"` (2026-12-03): stessa sezione, stessa PosterCard e stesso pulsante AGGIUNGI,
+  // ma accento rosso e striscia "SPECIAL · SOLO PER POCO" (vedi PesiMassimiSection.css). Default null = Pesi Massimi invariati.
+  const isSpecial = variant === 'special';
   // Evento 15 anni: l'item col `featuredTag` va in cima (fuori scope 3.4b: nessun look speciale). Senza `featuredTag` nulla cambia.
   const featuredItem = featuredTag ? items?.find((i) => i.tags?.includes(featuredTag)) ?? null : null;
   const [selectedBeerByItem, setSelectedBeerByItem] = useState({});
@@ -222,7 +236,12 @@ export default function PesiMassimiSection({
   const orderedItems = featuredItem ? [featuredItem, ...items.filter((i) => i.id !== featuredItem.id)] : items;
 
   return (
-    <section className="pm-root" aria-label="Pesi Massimi">
+    <section className={`pm-root${isSpecial ? ' pm-root--special' : ''}`} aria-label={isSpecial ? 'Special' : 'Pesi Massimi'}>
+      {isSpecial && (
+        <p className="pm-special-strip" data-testid="special-strip">
+          <span aria-hidden="true">★</span> SPECIAL · SOLO PER POCO <span aria-hidden="true">★</span>
+        </p>
+      )}
       {/* ── LISTA: PosterCard sempre aperte ── */}
       <div className="pm-list">
         {orderedItems.map((item, index) => {

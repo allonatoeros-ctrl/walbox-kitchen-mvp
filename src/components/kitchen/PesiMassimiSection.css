@@ -499,3 +499,44 @@
   .pmx-menu-cta:disabled,
   .pmx-buy--done:disabled { font-size: 24px; }
 }
+
+
+/* ── VARIANTE SPECIAL (2026-12-03) ───────────────────────────────────────────────────────────
+   Stessa struttura dei Pesi Massimi, accento rosso Walrus al posto del giallo: i token --poster-*
+   sono ridefiniti SOLO dentro `.pm-root--special`, quindi PosterCard e CTA cambiano colore qui
+   e in nessun altro punto del menu. Testo su rosso scuro/panna: contrasto sopra 4,5:1. */
+.pm-root--special {
+  --poster-yellow: #ff6a55;          /* prezzo, bordo stepper */
+  --poster-line: #8c2a1e;            /* bordo card */
+  --poster-rule-color: rgba(255, 106, 85, 0.85);
+  --pm-special-cta: #c4261b;
+  --pm-special-on-cta: #fff3dc;
+}
+
+.pm-special-strip {
+  margin: 18px 16px 0;
+  padding: 10px 12px;
+  border: 2px dashed #ff6a55;
+  background: rgba(196, 38, 27, 0.18);
+  color: #ffd9cf;
+  font-family: var(--poster-font-label, 'League Gothic', 'Oswald', 'Arial Narrow', sans-serif);
+  font-weight: 400;
+  font-size: var(--poster-size-sm, 20px);
+  letter-spacing: 0.12em;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.pm-root--special .pc-card {
+  border-width: 3px;
+  box-shadow: 0 0 0 1px rgba(255, 106, 85, 0.35);
+}
+
+.pm-root--special .pc-cta:not(:disabled) {
+  background: var(--pm-special-cta);
+  color: var(--pm-special-on-cta);
+}
+
+.pm-root--special .pc-cta:disabled {
+  background: var(--poster-line);
+}

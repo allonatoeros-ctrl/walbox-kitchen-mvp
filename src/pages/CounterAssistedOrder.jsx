@@ -42,6 +42,8 @@ const ASSISTED_ORDER_NICKNAME = 'BANCO';
 
 // Etichette staff (non il tono cliente del menu pubblico): la cassa è una lista di lavoro.
 const CATEGORY_LABELS = {
+  special: 'SPECIAL',
+  dolci: 'DOLCI',
   panini: 'PANINI',
   bbq: 'PESI MASSIMI',
   cicchetti: 'CICCHETTI',
@@ -57,8 +59,8 @@ const CATEGORY_LABELS = {
 
 // Stesso ordine di lettura del menu cliente; eventuali categorie non elencate finiscono in coda.
 const CATEGORY_ORDER = [
-  'panini', 'bbq', 'cicchetti', 'insalatone', 'tartare',
-  'tagliere', 'birre', 'bevande', 'contorni', 'patatine', 'combo',
+  'special', 'panini', 'bbq', 'cicchetti', 'insalatone', 'tartare',
+  'tagliere', 'birre', 'bevande', 'contorni', 'dolci', 'patatine', 'combo',
 ];
 
 function navigate(path) {
