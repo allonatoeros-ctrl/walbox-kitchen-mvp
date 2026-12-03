@@ -636,3 +636,25 @@
 .nv-page .nv-size:focus-visible{outline:3px solid var(--red);outline-offset:2px}
 .nv-page .nv-size .nv-sz-q{position:absolute;top:-9px;right:-6px;background:var(--tape);color:var(--ink);border:2px solid var(--ink);font-family:var(--display);font-style:normal;font-size:13px;line-height:1;padding:3px 5px 2px;letter-spacing:.04em}
 .nv-page .nv-flavor .nv-ctl{margin-top:10px}
+
+/* ── Contatore panettoni: esaurito, "Ultimi N", un solo formato, pacco non prendibile ── */
+.nv-page .nv-size{flex-wrap:wrap}
+.nv-page .nv-size .nv-sz-left{flex:1 0 100%;font-family:var(--display);font-style:normal;font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--red);line-height:1.1;margin-top:3px}
+.nv-page .nv-size.nv-on .nv-sz-left{color:var(--tape)}
+.nv-page .nv-size.nv-size-out,
+.nv-page .nv-size.nv-size-out:hover{background:transparent;color:var(--ink-soft);border-style:dashed;border-color:var(--rule);opacity:.75;cursor:not-allowed}
+.nv-page .nv-size.nv-size-out b{text-decoration:line-through}
+.nv-page .nv-size.nv-size-out span{font-family:var(--display);font-size:14px;letter-spacing:.08em;text-transform:uppercase}
+.nv-page .nv-onesize{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:2px 6px;margin:10px 0 0;padding:6px 10px;min-height:48px;border:2px solid var(--ink);font-family:var(--display);text-transform:uppercase;letter-spacing:.05em}
+.nv-page .nv-onesize b{font-weight:400;font-size:19px;line-height:1}
+.nv-page .nv-onesize span{font-family:var(--text);font-size:17px;font-weight:600;letter-spacing:0;text-transform:none;white-space:nowrap}
+.nv-page .nv-onesize .nv-sz-left{flex:1 0 100%;font-style:normal;font-size:12px;letter-spacing:.1em;color:var(--red);line-height:1.1}
+.nv-page .nv-add.nv-add-off,
+.nv-page .nv-add.nv-add-off:hover{background:transparent;color:var(--ink-soft);border:2px dashed var(--ink-soft);cursor:not-allowed;opacity:.8}
+.nv-page .nv-pack .nv-take.nv-take-off,
+.nv-page .nv-pack.nv-hot .nv-take.nv-take-off{background:transparent;color:var(--ink-soft);border:2px dashed var(--ink-soft);box-shadow:none;cursor:not-allowed;font-size:16px}
+.nv-page .nv-pack .nv-take.nv-take-off:active{transform:none}
+.nv-page .nv-stp .nv-plus:disabled{background:transparent;color:var(--ink-soft);opacity:.55;cursor:not-allowed}
+.nv-page .nv-limit{margin:6px 0 0;font-size:15px;line-height:1.2;color:var(--red);font-style:italic}
+.nv-page .nv-flavor.nv-soldout .nv-plate{filter:grayscale(1);opacity:.55}
+.nv-page .nv-pill.nv-pill-out{background:var(--ink);color:var(--paper);box-shadow:1px 1px 0 var(--red)}

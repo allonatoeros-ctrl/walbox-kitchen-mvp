@@ -2,7 +2,7 @@
 // Gli ordini stanno su `walrus-natale`; telefono e "ritirato" in `kitchen_natale_pickups`.
 // La lista mostra ordini pagati e rimborsati (un cliente malevolo puo' creare ordini non pagati o senza telefono).
 
-import { formatCents } from './kitchenNatale.js';
+import { formatCents, PANETTONE_GUSTI, PANETTONE_FORMATI } from './kitchenNatale.js';
 
 export const NATALE_STAFF_VENUE_ID = 'walrus-natale';
 
@@ -184,4 +184,33 @@ export function getDemoStaffRows() {
     { order_id: 'DEMO-STAFF-8', phone: '+393281112200', picked_up_at: null },
   ];
   return { orders, pickups };
+}
+
+/**
+ * "Pezzi rimasti" per lo staff: una voce per prodotto con scorta, ordinata per gusto e formato.
+ * Righe = risultato di `kitchen_natale_stock_left()`. Nome leggibile ("Sacher 500 g"), rimasti/totale.
+ */
+export function buildStaffStockList(rows) {
+  const gustoIdx = new Map(PANETTONE_GUSTI.map((g, i) => [g.slug, i]));
+  const out = [];
+  for (const r of Array.isArray(rows) ? rows : []) {
+    if (!r || typeof r.item_id !== 'string') continue;
+    const left = Number(r.left_count);
+    if (!Number.isFinite(left)) continue;
+    const m = /^natale-panettone-(.+)-(500|1kg)$/.exec(r.item_id);
+    const gusto = m ? PANETTONE_GUSTI.find((g) => g.slug === m[1]) : null;
+    const formato = m ? PANETTONE_FORMATI.find((f) => f.suffix === m[2]) : null;
+    const leftN = Math.max(0, Math.floor(left));
+    const total = Number(r.stock_total);
+    out.push({
+      itemId: r.item_id,
+      label: gusto && formato ? `${gusto.label} ${formato.label}` : r.item_id,
+      left: leftN,
+      total: Number.isFinite(total) ? Math.max(0, Math.floor(total)) : leftN,
+      sortKey: gusto && formato ? gustoIdx.get(gusto.slug) * 10 + formato.order : 1000,
+    });
+  }
+  return out
+    .sort((a, b) => a.sortKey - b.sortKey || a.label.localeCompare(b.label, 'it'))
+    .map(({ sortKey, ...rest }) => { void sortKey; return rest; });
 }

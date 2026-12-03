@@ -3,12 +3,13 @@ import './NataleOrder.css';
 import './NataleStaff.css';
 import { supabase } from '../lib/supabaseClient';
 import { getStaffSession, onAuthStateChange, isKitchenStaff } from '../lib/supabaseAuth';
-import { formatCents } from '../lib/kitchenNatale';
+import { formatCents, getDemoStockRows } from '../lib/kitchenNatale';
 import { refundOrder } from '../hooks/useKitchenOrders';
 import {
   FILTERS,
   NATALE_STAFF_VENUE_ID as VENUE,
   buildStaffOrders,
+  buildStaffStockList,
   computeCounters,
   filterOrders,
   formatPhoneDisplay,
@@ -143,6 +144,8 @@ export default function NataleStaff() {
     }
     return [];
   });
+  // Pezzi rimasti dei panettoni: null = non letti (RPC fallita), mai un blocco della pagina.
+  const [stockRows, setStockRows] = useState(() => (DEV_DEMO && demo ? buildStaffStockList(getDemoStockRows()) : null));
   const [loaded, setLoaded] = useState(demo);
   const [loadError, setLoadError] = useState(null);
   const [isOpen, setIsOpen] = useState(demo ? false : null);
@@ -205,7 +208,17 @@ export default function NataleStaff() {
       ]);
       if (ordersRes.error) throw ordersRes.error;
       if (pickupsRes.error) throw pickupsRes.error;
+      // Pezzi rimasti: lettura a parte, se fallisce la lista ordini resta com'e'.
+      let stockList = null;
+      try {
+        const stockRes = await supabase.rpc('kitchen_natale_stock_left');
+        if (stockRes.error) console.warn('[Walbox] natale staff: pezzi rimasti non letti', stockRes.error);
+        else stockList = buildStaffStockList(stockRes.data);
+      } catch (e) {
+        console.warn('[Walbox] natale staff: pezzi rimasti non letti', e);
+      }
       if (!mounted.current) return;
+      setStockRows(stockList);
       setOrders(buildStaffOrders(ordersRes.data, pickupsRes.data));
       // Errore o riga mancante sull'interruttore: stato "sconosciuto", mai un falso APERTI.
       setIsOpen(stateRes.error || !stateRes.data ? null : stateRes.data.is_open === true);
@@ -393,6 +406,24 @@ export default function NataleStaff() {
           </div>
         )}
         {toggleError && <p className="nstaff-error" role="alert">{toggleError}</p>}
+      </section>
+
+      <section className="nstaff-stock" aria-label="Pezzi rimasti" data-testid="nstaff-stock">
+        <span className="nstaff-stock-title">Pezzi rimasti · panettoni</span>
+        {stockRows === null ? (
+          <p className="nstaff-note">Pezzi rimasti non disponibili al momento.</p>
+        ) : stockRows.length === 0 ? (
+          <p className="nstaff-note">Nessun conteggio impostato.</p>
+        ) : (
+          <ul className="nstaff-stock-list">
+            {stockRows.map((r) => (
+              <li key={r.itemId} className={r.left < 1 ? 'is-out' : r.left <= 3 ? 'is-last' : ''}>
+                <span>{r.label}</span>
+                <strong>{r.left < 1 ? 'Esaurito' : `${r.left} di ${r.total}`}</strong>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
 
       <section className="nstaff-counters" aria-label="Riepilogo">

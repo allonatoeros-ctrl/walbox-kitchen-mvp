@@ -2,9 +2,21 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   getDemoCatalogRows,
+  getDemoAvailabilityRows,
+  getDemoStockRows,
+  NATALE_REMOVED_1KG_IDS,
+  buildStockMap,
+  piecesLeft,
+  stockStatus,
+  stockLabel,
+  canAddOne,
+  clampCartToStock,
+  packStockBlock,
   GIFT_NOTE_MAX,
   NATALE_CART_KEY,
   NATALE_ITEM_META,
+  NATALE_CHOICE_IDS,
+  NATALE_SUGGESTIONS,
   NATALE_RETIRED_IDS,
   NATALE_PACKS,
   NATALE_SECTIONS,
@@ -452,4 +464,127 @@ test('giftNoteToSend: regalo on/off x biglietto vuoto/pieno/spazi', () => {
   const long = giftNoteToSend(true, 'a'.repeat(201));
   assert.equal(long.ok, false);
   assert.equal(long.error, 'gift_note_too_long');
+});
+
+/* ───────────── scorte (contatore panettoni) ───────────── */
+
+const stockRows = [
+  { item_id: 'natale-panettone-tradizionale-500', stock_total: 9, sold: 9, left_count: 0 },
+  { item_id: 'natale-panettone-sacher-500', stock_total: 6, sold: 4, left_count: 2 },
+  { item_id: 'natale-panettone-tradizionale-1kg', stock_total: 12, sold: 0, left_count: 12 },
+];
+
+test('scorte: RPC vuota, errore o non-array = nessun limite (illimitato)', () => {
+  for (const bad of [[], null, undefined, 'x', { a: 1 }]) {
+    const m = buildStockMap(bad);
+    assert.deepEqual(m, {});
+    assert.equal(piecesLeft(m, 'natale-panettone-sacher-500'), null);
+    assert.equal(canAddOne(m, { 'natale-panettone-sacher-500': 99 }, 'natale-panettone-sacher-500'), true);
+  }
+  assert.equal(piecesLeft(null, 'x'), null);
+});
+
+test('scorte: mappa dalle righe RPC, righe malformate scartate, left mai negativo', () => {
+  const m = buildStockMap([...stockRows, null, { item_id: 5, left_count: 1 }, { item_id: 'a', left_count: 'boh' }, { item_id: 'b', stock_total: 3, left_count: -2 }]);
+  assert.equal(piecesLeft(m, 'natale-panettone-sacher-500'), 2);
+  assert.equal(m['natale-panettone-sacher-500'].total, 6);
+  assert.equal(piecesLeft(m, 'a'), null);
+  assert.equal(piecesLeft(m, 'b'), 0);
+});
+
+test('scorte: item senza riga = illimitato (vini, salumi, 1 kg tolti)', () => {
+  const m = buildStockMap(stockRows);
+  assert.equal(piecesLeft(m, 'natale-prosecco-masot'), null);
+  assert.equal(stockStatus(piecesLeft(m, 'natale-prosecco-masot')), 'unlimited');
+  assert.equal(stockLabel(null), null);
+});
+
+test('scorte: stato formato — esaurito (0), Ultimi N (1..3), normale (4+)', () => {
+  assert.equal(stockStatus(0), 'out');
+  assert.equal(stockLabel(0), 'Esaurito');
+  assert.equal(stockStatus(1), 'last');
+  assert.equal(stockLabel(1), 'Ultimi 1');
+  assert.equal(stockLabel(3), 'Ultimi 3');
+  assert.equal(stockStatus(4), 'ok');
+  assert.equal(stockLabel(4), null);
+});
+
+test('scorte: il carrello non supera i pezzi rimasti, contando quelli gia nel carrello', () => {
+  const m = buildStockMap(stockRows);
+  const id = 'natale-panettone-sacher-500';
+  assert.equal(canAddOne(m, {}, id), true);
+  assert.equal(canAddOne(m, { [id]: 1 }, id), true);
+  assert.equal(canAddOne(m, { [id]: 2 }, id), false, 'raggiunto il limite');
+  assert.equal(canAddOne(m, {}, 'natale-panettone-tradizionale-500'), false, 'left 0');
+  assert.equal(canAddOne(m, { 'natale-panettone-tradizionale-1kg': 11 }, 'natale-panettone-tradizionale-1kg'), true);
+});
+
+test('scorte: clamp del carrello dopo un aggiornamento (riduce o toglie, stesso oggetto se nulla cambia)', () => {
+  const m = buildStockMap(stockRows);
+  const cart = { 'natale-panettone-sacher-500': 5, 'natale-panettone-tradizionale-500': 1, 'natale-prosecco-masot': 7 };
+  const c = clampCartToStock(cart, m);
+  assert.deepEqual(c, { 'natale-panettone-sacher-500': 2, 'natale-prosecco-masot': 7 });
+  assert.deepEqual(cart['natale-panettone-sacher-500'], 5, 'originale intatto');
+  const ok = { 'natale-panettone-sacher-500': 2 };
+  assert.equal(clampCartToStock(ok, m), ok);
+  assert.equal(clampCartToStock(cart, {}), cart, 'RPC fallita = nessun limite');
+});
+
+test('scorte: pacco pronto con panettone esaurito o insufficiente = non selezionabile', () => {
+  const brindisi = packs.find((p) => p.id === 'brindisi');
+  const grande = packs.find((p) => p.id === 'grande');
+  const m = buildStockMap(stockRows);
+  const b = packStockBlock(brindisi, m, {});
+  assert.equal(b.reason, 'out');
+  assert.equal(b.label, 'Panettone finito');
+  assert.equal(b.itemId, 'natale-panettone-tradizionale-500');
+  assert.equal(packStockBlock(grande, m, {}), null, 'tre cioccolati 1 kg senza riga = illimitato');
+  assert.equal(packStockBlock(brindisi, {}, {}), null, 'RPC fallita = nessun limite');
+  // 1 pezzo rimasto, il pacco ne chiede 1: ok; ma se e gia nel carrello no
+  const one = buildStockMap([{ item_id: 'natale-panettone-tradizionale-500', stock_total: 9, left_count: 1 }]);
+  assert.equal(packStockBlock(brindisi, one, {}), null);
+  const inCart = packStockBlock(brindisi, one, { 'natale-panettone-tradizionale-500': 1 });
+  assert.equal(inCart.reason, 'short');
+  // pacco che chiede 3 pezzi dello stesso prodotto con 2 rimasti
+  const doppio = { lines: [{ id: 'natale-panettone-sacher-500' }, { id: 'natale-panettone-sacher-500' }, { id: 'natale-panettone-sacher-500' }] };
+  assert.equal(packStockBlock(doppio, m, {}).reason, 'short');
+  assert.equal(packStockBlock(null, m, {}), null);
+});
+
+test('demo scorte: un gusto esaurito, un formato esaurito, Ultimi N; i 3 formati 1 kg D5 tolti dalla vendita', () => {
+  const m = buildStockMap(getDemoStockRows());
+  assert.equal(stockStatus(piecesLeft(m, 'natale-panettone-sacher-500')), 'out');
+  assert.equal(stockStatus(piecesLeft(m, 'natale-panettone-tre-cioccolati-1kg')), 'last');
+  assert.equal(Object.keys(m).length, 7);
+  for (const id of NATALE_REMOVED_1KG_IDS) assert.equal(piecesLeft(m, id), null, 'nessuna scorta per i 1 kg tolti');
+  const pan = catalogItems(buildCatalog(getDemoCatalogRows(), getDemoAvailabilityRows())).filter((i) => i.section === 'panettoni');
+  assert.equal(pan.length, 7);
+  for (const id of NATALE_REMOVED_1KG_IDS) assert.equal(pan.some((i) => i.id === id), false, id);
+  const cards = groupSectionItems(pan);
+  assert.deepEqual(cards.find((c) => c.group === 'sacher').items.map((i) => i.size), ['500 g']);
+  assert.deepEqual(cards.find((c) => c.group === 'tradizionale').items.map((i) => i.size), ['500 g', '1 kg']);
+});
+
+test('D5: pacchi pronti, abbinamenti e scelta del tricheco non usano i 3 formati 1 kg tolti', () => {
+  const removed = new Set(NATALE_REMOVED_1KG_IDS);
+  for (const d of NATALE_PACKS) for (const id of d.items) assert.equal(removed.has(id), false, `${d.id}: ${id}`);
+  for (const id of NATALE_CHOICE_IDS) assert.equal(removed.has(id), false, id);
+  for (const [k, v] of Object.entries(NATALE_SUGGESTIONS)) {
+    if (removed.has(k)) continue; // la chiave esiste come meta ma il prodotto non e in catalogo
+    for (const id of v) assert.equal(removed.has(id), false, `${k} -> ${id}`);
+  }
+  // tolti dalla vendita: i pacchi pronti restano tutti e 4
+  const all = buildPacks(catalogItems(buildCatalog(getDemoCatalogRows(), getDemoAvailabilityRows())));
+  assert.equal(all.length, 4);
+});
+
+test('errori: sold_out e item_not_orderable hanno un messaggio chiaro, non quello generico', () => {
+  const so = mapNataleError({ message: 'sold_out', details: 'natale-panettone-sacher-500' });
+  assert.equal(so.code, 'sold_out');
+  assert.match(so.message, /panettone/i);
+  assert.match(so.message, /finito/);
+  const no = mapNataleError({ message: 'item_not_orderable: natale-panettone-sacher-1kg' });
+  assert.equal(no.code, 'item_not_orderable');
+  assert.match(no.message, /in vendita/);
+  assert.notEqual(so.message, mapNataleError({ message: 'boom' }).message);
 });
