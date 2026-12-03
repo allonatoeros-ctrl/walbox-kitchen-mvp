@@ -215,9 +215,9 @@ test('il flag e opt-in: ogni altra voce con allergens vuoto resta "nessun allerg
   const emptyOthers = kitchenMenuItems.filter(
     (i) => (i.allergens ?? []).length === 0 && !PRUDENTIAL_UNVERIFIED.includes(i.id),
   );
-  // acqua, 7 bibite, patate al forno: assenza reale, coerente con le loro liste ingredienti.
+  // acqua, 7 bibite, patate al forno, Patate Arrabbiate (item-074, 2026-12-03): assenza reale, coerente con le loro liste ingredienti.
   assert.deepEqual(sorted(emptyOthers.map((i) => i.id)),
-    ['item-038', 'item-046', 'item-047', 'item-048', 'item-058', 'item-063', 'item-064', 'item-065', 'item-066']);
+    ['item-038', 'item-046', 'item-047', 'item-048', 'item-058', 'item-063', 'item-064', 'item-065', 'item-066', 'item-074']);
   for (const i of emptyOthers) {
     assert.equal(resolveItemAllergens(i.id).known, true, `${i.id} non deve diventare non verificato`);
   }

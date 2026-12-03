@@ -44,6 +44,8 @@ import './CustomerKitchenMenu.css';
 // (BEER SPRINT V1, 2026-09-14, decisione Eros: posizionata prima di BEVANDE, nessun
 // frame Figma dedicato per questa voce di nav).
 const MENU_CATEGORIES = [
+  // SPECIAL e DOLCI (2026-12-03, decisione Eros): SPECIAL primo tab, DOLCI subito prima di BIRRE.
+  { key: 'special', label: 'SPECIAL' },
   { key: 'bbq', label: 'PESI MASSIMI' },
   { key: 'panini', label: 'PANINI' },
   { key: 'cicchetti', label: 'CICCHETTI' },
@@ -55,6 +57,7 @@ const MENU_CATEGORIES = [
   // Nessuna sezione dedicata: cade sulla card generica in fondo a questo file, come le
   // categorie senza componente proprio.
   { key: 'contorni', label: 'CONTORNI' },
+  { key: 'dolci', label: 'DOLCI' },
   { key: 'birre', label: 'BIRRE' },
   { key: 'bevande', label: 'BEVANDE' },
 ];
@@ -66,7 +69,8 @@ const MENU_CATEGORIES = [
 const MENU_GROUPS = [
   { label: 'APERITIVO', entries: [{ key: 'tagliere' }, { key: 'cicchetti' }] },
   { label: 'LEGGERO', entries: [{ key: 'insalatone' }, { key: 'cicchetti', label: 'CICCHETTO VEG' }] },
-  { label: 'FAME VERA', entries: [{ key: 'bbq' }, { key: 'tartare' }, { key: 'panini' }, { key: 'contorni' }] },
+  { label: 'FAME VERA', entries: [{ key: 'special' }, { key: 'bbq' }, { key: 'tartare' }, { key: 'panini' }, { key: 'contorni' }] },
+  { label: 'DOLCE', entries: [{ key: 'dolci' }] },
   { label: 'DA BERE', entries: [{ key: 'birre' }, { key: 'bevande' }] },
 ];
 
@@ -139,11 +143,15 @@ function getPosterTitle(cat) {
   if (cat === 'birre') return ['SETI', 'IMPLACABILI'];
   if (cat === 'combo') return ['COMBO', 'LETALI'];
   if (cat === 'bbq') return ['PESI', 'MASSIMI'];
+  if (cat === 'special') return ['SPECIAL', 'DEL MOMENTO'];
+  if (cat === 'dolci') return ['DOLCI', 'SENZA ALIBI'];
   return [(MENU_CATEGORIES.find((c) => c.key === cat)?.label || String(cat)).toUpperCase(), null];
 }
 
 function getCategorySubtitle(cat) {
   if (cat === 'bbq') return 'Panini carichi e il Box senza pane. Roba da mangiare con le mani.';
+  if (cat === 'special') return 'Cotechino e hot dog fuori menu. Quando finiscono, finiscono.';
+  if (cat === 'dolci') return 'Brioche farcite per chiudere in bellezza.';
   if (cat === 'panini') return 'Sette panini, nessuno timido. Scegli con la pancia.';
   if (cat === 'cicchetti') return 'Assaggi su pane, uno tira l\'altro.';
   if (cat === 'insalatone') return 'Insalate grandi, per chi vuole il verde.';
@@ -874,6 +882,15 @@ export default function CustomerKitchenMenu() {
           qtyById={qtyById}
         />
       )}
+      {activeCategory === 'special' && visibleItems.length > 0 && (
+        <PesiMassimiSection
+          variant="special"
+          items={visibleItems}
+          onAdd={addItem}
+          onRemove={removeItem}
+          qtyById={qtyById}
+        />
+      )}
       {activeCategory === 'panini' && visibleItems.length > 0 && (
         <PaniniSection items={visibleItems} onAdd={addItem} onRemove={removeItem} qtyById={qtyById} />
       )}
@@ -898,10 +915,10 @@ export default function CustomerKitchenMenu() {
       {visibleItems.length === 0 && (
         <div className="kitch-menu-empty">NESSUN PRODOTTO DISPONIBILE IN QUESTA CATEGORIA</div>
       )}
-      {activeCategory !== 'bbq' && activeCategory !== 'panini' && activeCategory !== 'cicchetti' && activeCategory !== 'insalatone' && activeCategory !== 'tartare' && activeCategory !== 'birre' && activeCategory !== 'tagliere' && activeCategory !== 'bevande' && visibleItems.length > 0 && visibleItems.every((item) => item.available === false) && (
+      {activeCategory !== 'special' && activeCategory !== 'bbq' && activeCategory !== 'panini' && activeCategory !== 'cicchetti' && activeCategory !== 'insalatone' && activeCategory !== 'tartare' && activeCategory !== 'birre' && activeCategory !== 'tagliere' && activeCategory !== 'bevande' && visibleItems.length > 0 && visibleItems.every((item) => item.available === false) && (
         <div className="kitch-menu-soldout-banner">AL MOMENTO È TUTTO ESAURITO</div>
       )}
-      {activeCategory !== 'bbq' && activeCategory !== 'panini' && activeCategory !== 'cicchetti' && activeCategory !== 'insalatone' && activeCategory !== 'tartare' && activeCategory !== 'birre' && activeCategory !== 'tagliere' && activeCategory !== 'bevande' && (
+      {activeCategory !== 'special' && activeCategory !== 'bbq' && activeCategory !== 'panini' && activeCategory !== 'cicchetti' && activeCategory !== 'insalatone' && activeCategory !== 'tartare' && activeCategory !== 'birre' && activeCategory !== 'tagliere' && activeCategory !== 'bevande' && (
       <div className="ct-list">
         {visibleItems.map((item, index) => (
           <PosterCard
