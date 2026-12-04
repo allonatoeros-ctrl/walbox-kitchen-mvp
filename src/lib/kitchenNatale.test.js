@@ -10,6 +10,8 @@ import {
   stockStatus,
   stockLabel,
   canAddOne,
+  limitNote,
+  NATALE_MAX_PER_PRODUCT,
   clampCartToStock,
   packStockBlock,
   GIFT_NOTE_MAX,
@@ -516,7 +518,42 @@ test('scorte: il carrello non supera i pezzi rimasti, contando quelli gia nel ca
   assert.equal(canAddOne(m, { [id]: 1 }, id), true);
   assert.equal(canAddOne(m, { [id]: 2 }, id), false, 'raggiunto il limite');
   assert.equal(canAddOne(m, {}, 'natale-panettone-tradizionale-500'), false, 'left 0');
-  assert.equal(canAddOne(m, { 'natale-panettone-tradizionale-1kg': 11 }, 'natale-panettone-tradizionale-1kg'), true);
+  assert.equal(canAddOne(m, { 'natale-panettone-tradizionale-1kg': 2 }, 'natale-panettone-tradizionale-1kg'), true);
+});
+
+test('scorte: tetto di 3 pezzi per panettone con scorta (server: quantity_limit), illimitati senza tetto', () => {
+  const m = buildStockMap(stockRows);
+  const id = 'natale-panettone-tradizionale-1kg'; // 12 rimasti
+  assert.equal(NATALE_MAX_PER_PRODUCT, 3);
+  assert.equal(canAddOne(m, { [id]: 2 }, id), true);
+  assert.equal(canAddOne(m, { [id]: 3 }, id), false, 'tetto 3');
+  assert.equal(canAddOne(m, { 'natale-prosecco-masot': 9 }, 'natale-prosecco-masot'), true, 'senza scorta = senza tetto');
+  assert.equal(canAddOne({}, { [id]: 9 }, id), true, 'RPC fallita = nessun limite (decide il server)');
+  assert.deepEqual(clampCartToStock({ [id]: 5, 'natale-prosecco-masot': 7 }, m), { [id]: 3, 'natale-prosecco-masot': 7 });
+  const triple = { lines: [{ id }, { id }] };
+  assert.equal(packStockBlock(triple, m, { [id]: 1 }), null, '1 + 2 = 3 ok');
+  const over = packStockBlock(triple, m, { [id]: 2 });
+  assert.equal(over.reason, 'limit');
+  assert.equal(over.label, 'Massimo 3 per panettone');
+});
+
+test('scorte: scritta sotto il formato — tetto per ordine o ultimi pezzi', () => {
+  assert.equal(limitNote(3, 12), 'Massimo 3 pezzi per panettone.');
+  assert.equal(limitNote(3, null), 'Massimo 3 pezzi per panettone.');
+  assert.equal(limitNote(3, 3), 'Hai preso gli ultimi 3 pezzi.');
+  assert.equal(limitNote(2, 2), 'Hai preso gli ultimi 2 pezzi.');
+  assert.equal(limitNote(1, 1), 'Hai preso l’ultimo pezzo.');
+  assert.equal(limitNote(0, 5), null);
+});
+
+test('errori: quantity_limit e natale_pending_order_exists in italiano', () => {
+  const q = mapNataleError({ message: 'quantity_limit', details: 'natale-panettone-tradizionale-1kg' });
+  assert.equal(q.code, 'quantity_limit');
+  assert.match(q.message, /Massimo 3 pezzi per panettone/);
+  const p = mapNataleError({ message: 'natale_pending_order_exists' });
+  assert.equal(p.code, 'natale_pending_order_exists');
+  assert.match(p.message, /ordine da pagare/);
+  assert.match(p.message, /staff/);
 });
 
 test('scorte: clamp del carrello dopo un aggiornamento (riduce o toglie, stesso oggetto se nulla cambia)', () => {

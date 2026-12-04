@@ -22,6 +22,7 @@ import {
   buildPacks,
   buildStockMap,
   canAddOne,
+  limitNote,
   clampCartToStock,
   packStockBlock,
   piecesLeft,
@@ -637,7 +638,7 @@ function FlavorCard({ card, index, cart, stock, onChange }) {
             <Stepper qty={qty} label={label} onMinus={() => onChange(item.id, -1)} onPlus={() => onChange(item.id, 1)} plusDisabled={!canMore} />
           )}
         </span>
-        {!itemOut && qty > 0 && !canMore ? <p className="nv-limit">Hai preso {qty === 1 ? 'l’ultimo pezzo' : `gli ultimi ${qty} pezzi`}.</p> : null}
+        {!itemOut && qty > 0 && !canMore ? <p className="nv-limit">{limitNote(qty, left)}</p> : null}
       </div>
     </article>
   );
