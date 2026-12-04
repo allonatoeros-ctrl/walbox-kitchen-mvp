@@ -121,6 +121,8 @@ export const NATALE_SUGGESTIONS = {
 // prodotti con scorta. Un prodotto senza riga e' ILLIMITATO. Se la RPC fallisce non c'e' nessun limite in vetrina
 // (il server protegge comunque con `sold_out`).
 export const NATALE_STOCK_LAST_MAX = 3; // da 1 a 3 pezzi: "Ultimi N"
+// Tetto per ordine sui prodotti CON scorta (migration 20261204120000: il server risponde `quantity_limit`).
+export const NATALE_MAX_PER_PRODUCT = 3;
 
 /** Righe RPC -> mappa { item_id: { total, left } }. Righe malformate scartate; non-array = nessun limite. */
 export function buildStockMap(rows) {
@@ -157,24 +159,37 @@ export function stockLabel(left) {
   return null;
 }
 
-/** Si puo' aggiungere un altro pezzo? Conta anche quelli gia' nel carrello. */
-export function canAddOne(stock, cart, id) {
+/** Massimo nel pacco per un prodotto: pezzi rimasti, ma mai oltre il tetto per ordine; `null` = illimitato. */
+function cartCap(stock, id) {
   const left = piecesLeft(stock, id);
-  if (left == null) return true;
-  const inCart = Number.isInteger(cart?.[id]) && cart[id] > 0 ? cart[id] : 0;
-  return inCart < left;
+  return left == null ? null : Math.min(left, NATALE_MAX_PER_PRODUCT);
 }
 
-/** Porta le quantita' del carrello al massimo disponibile (0 = riga tolta). Stesso oggetto se non cambia nulla. */
+/** Si puo' aggiungere un altro pezzo? Conta anche quelli gia' nel carrello (e il tetto di 3 per panettone). */
+export function canAddOne(stock, cart, id) {
+  const cap = cartCap(stock, id);
+  if (cap == null) return true;
+  const inCart = Number.isInteger(cart?.[id]) && cart[id] > 0 ? cart[id] : 0;
+  return inCart < cap;
+}
+
+/** Scritta sotto il formato quando il + e' spento: tetto per ordine o ultimi pezzi. */
+export function limitNote(qty, left) {
+  if (!(qty > 0)) return null;
+  if (qty >= NATALE_MAX_PER_PRODUCT && (left == null || left > qty)) return `Massimo ${NATALE_MAX_PER_PRODUCT} pezzi per panettone.`;
+  return `Hai preso ${qty === 1 ? 'l’ultimo pezzo' : `gli ultimi ${qty} pezzi`}.`;
+}
+
+/** Porta le quantita' del carrello al massimo disponibile e al tetto (0 = riga tolta). Stesso oggetto se non cambia nulla. */
 export function clampCartToStock(cart, stock) {
   if (!cart || typeof cart !== 'object') return cart;
   let next = null;
   for (const [id, qty] of Object.entries(cart)) {
-    const left = piecesLeft(stock, id);
-    if (left == null || !(qty > left)) continue;
+    const cap = cartCap(stock, id);
+    if (cap == null || !(qty > cap)) continue;
     next = next ?? { ...cart };
-    if (left < 1) delete next[id];
-    else next[id] = left;
+    if (cap < 1) delete next[id];
+    else next[id] = cap;
   }
   return next ?? cart;
 }
@@ -193,6 +208,7 @@ export function packStockBlock(pack, stock, cart = {}) {
     if (n > left) return { itemId: id, reason: 'short', label: 'Panettone quasi finito' };
     const inCart = Number.isInteger(cart?.[id]) && cart[id] > 0 ? cart[id] : 0;
     if (inCart + n > left) return { itemId: id, reason: 'short', label: 'Ultimo pezzo già nel tuo pacco' };
+    if (inCart + n > NATALE_MAX_PER_PRODUCT) return { itemId: id, reason: 'limit', label: `Massimo ${NATALE_MAX_PER_PRODUCT} per panettone` };
   }
   return null;
 }
@@ -522,6 +538,8 @@ const ERROR_MESSAGES = {
   customer_session_required: 'Sessione scaduta. Ricarica la pagina e riprova.',
   item_not_orderable: 'Un prodotto non è più in vendita. Ricarica la pagina e rifai il pacco.',
   sold_out: 'Un panettone del tuo pacco è appena finito. Abbiamo aggiornato i pezzi: controlla il pacco.',
+  quantity_limit: 'Massimo 3 pezzi per panettone. Togline qualcuno dal pacco e riprova.',
+  natale_pending_order_exists: 'Hai già un ordine da pagare: completalo o chiedi allo staff.',
 };
 const GENERIC_ERROR = 'Qualcosa non ha funzionato. Riprova.';
 
