@@ -34,6 +34,7 @@ const RECONCILIATION_CLOSED_DAYS = 7;
  * 15s: mai su una notte storica selezionata (decisione Eros, Gate 1 2026-09-21).
  */
 export function isLiveServiceNight(nightParam, now = new Date()) {
+  if (!nightParam) return true;
   return serviceNightWindowFor(nightParam).night === serviceNightWindow(now).night;
 }
 
