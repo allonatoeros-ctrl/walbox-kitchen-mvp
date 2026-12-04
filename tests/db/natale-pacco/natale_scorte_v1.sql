@@ -63,14 +63,18 @@ BEGIN
 END $$;
 
 -- S4 quantita' oltre i rimasti e righe doppie dello stesso prodotto ----------------------------------------------
+-- Dalla guardia 20261204120000: un cliente diverso per ordine (un pagamento online alla volta) e max 3 pezzi
+-- per prodotto con scorta (le righe doppie oltre i rimasti si provano con 1+1 su 1 rimasto).
 DO $$ DECLARE u uuid := fc_test.new_user(); r text;
 BEGIN
   r := pg_temp.ord(u, '[{"item_id":"natale-panettone-tre-cioccolati-500","quantity":3}]');
   ASSERT r NOT LIKE 'ERR%', 'S4 3 su 4 ok, ottenuto ' || r;
-  r := pg_temp.ord(u, '[{"item_id":"natale-panettone-tre-cioccolati-500","quantity":2}]');
+  r := pg_temp.ord(fc_test.new_user(), '[{"item_id":"natale-panettone-tre-cioccolati-500","quantity":2}]');
   ASSERT r LIKE 'ERR sold_out%', 'S4 2 su 1 rimasto -> sold_out, ottenuto ' || r;
-  r := pg_temp.ord(u, '[{"item_id":"natale-panettone-tradizionale-1kg","quantity":7},{"item_id":"natale-panettone-tradizionale-1kg","quantity":6}]');
-  ASSERT r LIKE 'ERR sold_out%', 'S4 righe doppie 13 su 12 -> sold_out, ottenuto ' || r;
+  r := pg_temp.ord(fc_test.new_user(), '[{"item_id":"natale-panettone-tre-cioccolati-500","quantity":1},{"item_id":"natale-panettone-tre-cioccolati-500","quantity":1}]');
+  ASSERT r LIKE 'ERR sold_out%', 'S4 righe doppie 1+1 su 1 rimasto -> sold_out, ottenuto ' || r;
+  r := pg_temp.ord(fc_test.new_user(), '[{"item_id":"natale-panettone-tradizionale-1kg","quantity":7},{"item_id":"natale-panettone-tradizionale-1kg","quantity":6}]');
+  ASSERT r LIKE 'ERR quantity_limit%', 'S4 righe doppie 13 -> quantity_limit, ottenuto ' || r;
   ASSERT pg_temp.left_of('natale-panettone-tre-cioccolati-500') = 1, 'S4 rimasto 1';
   ASSERT pg_temp.left_of('natale-panettone-tradizionale-1kg') = 12, 'S4 tradizionale intatto';
   RAISE NOTICE 'PASS S4 quantita oltre i rimasti e righe doppie';
