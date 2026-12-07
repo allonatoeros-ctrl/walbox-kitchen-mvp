@@ -1,7 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { applySumupCheckoutResult } from './_lib/sumupPaymentResolution.js';
 import { recoverSumupProviderRef } from './_lib/sumupProviderRefRecovery.js';
-import { checkoutTargetForOrder } from './_lib/kitchenCheckoutTarget.js';
+import { checkoutTargetForOrder, resolveCheckoutReturnOrigin } from './_lib/kitchenCheckoutTarget.js';
 
 // S0.5 F7: timeout applicativi sulle fetch SumUp. La lease DB della claim e 20 s: la POST di creazione
 // non deve partire troppo tardi dopo la claim, altrimenti un retry concorrente potrebbe sovrapporsi.
@@ -120,8 +120,8 @@ export default async function handler(req, res) {
     return res.status(409).json({ error: 'amount_mismatch' });
   }
 
-  // S0.5 F5: gli URL inviati a SumUp derivano SOLO da VERCEL_PROJECT_PRODUCTION_URL (mai da Host /
-  // X-Forwarded-*). Checkout reale solo in Production; altrove fail closed PRIMA di qualsiasi claim,
+  // S0.5 F5: gli URL inviati a SumUp derivano da VERCEL_PROJECT_PRODUCTION_URL; Origin/Host della richiesta
+  // solo se in allowlist lato server (resolveCheckoutReturnOrigin, incidente 06/12). Checkout reale solo in Production; altrove fail closed PRIMA di qualsiasi claim,
   // mutation o fetch SumUp (incluso il percorso di riuso con provider_ref).
   const productionOrigin = resolveProductionOrigin();
   if (!productionOrigin) {
@@ -184,7 +184,10 @@ export default async function handler(req, res) {
 
   try {
     // Natale F2: descrizione e pagina di ritorno dipendono solo dal venue letto dal DB (mai dal client).
-    const target = checkoutTargetForOrder({ origin: productionOrigin, orderId: order_id, venueId: order.venue_id });
+    // Incidente 06/12: ritorno sul dominio da cui il cliente ha ordinato, solo se in allowlist (kitchenCheckoutTarget.js).
+    // Il webhook (`return_url`) resta sul dominio di produzione: e' server-to-server, qualunque dominio va bene.
+    const returnOrigin = resolveCheckoutReturnOrigin({ headers: req.headers, fallbackOrigin: productionOrigin });
+    const target = checkoutTargetForOrder({ origin: returnOrigin, orderId: order_id, venueId: order.venue_id });
     let sumupRes;
     try {
       sumupRes = await fetch('https://api.sumup.com/v0.1/checkouts', {

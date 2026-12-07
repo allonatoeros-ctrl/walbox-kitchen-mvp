@@ -1487,6 +1487,43 @@ test('F5 T3/T4/T5: Host, X-Forwarded-Host, X-Forwarded-Proto ostili/multipli/mal
   assert.ok(!JSON.stringify(sent[0]).includes('evil'));
 });
 
+// Incidente 06/12/2026: due domini di produzione. Il ritorno SumUp va sul dominio da cui e' partito il
+// checkout, solo se in allowlist; il webhook resta sul dominio di produzione.
+const TWO_DOMAINS_ENV = { VERCEL_PROJECT_PRODUCTION_URL: 'walrus.walbox.app' };
+
+test('Incidente 06/12: QR vecchi (vercel.app) con dominio di produzione walrus.walbox.app -> ritorno su vercel.app', async () => {
+  const { res, sent } = await runF5({ env: TWO_DOMAINS_ENV, headers: { ...AUTH_HEADERS, origin: 'https://walbox-from-zero-v2.vercel.app', host: 'walbox-from-zero-v2.vercel.app' } });
+  assert.equal(res.statusCode, 200);
+  assert.equal(sent[0].redirect_url, 'https://walbox-from-zero-v2.vercel.app/kitchen/status?orderId=ord-f4&sumup=return');
+  assert.equal(sent[0].return_url, 'https://walrus.walbox.app/api/kitchen-sumup-webhook');
+  assert.equal(sent[0].amount, 10);
+  assert.equal(sent[0].checkout_reference, 'att-f4');
+});
+
+test('Incidente 06/12: cliente sul dominio nuovo -> ritorno su walrus.walbox.app', async () => {
+  const { res, sent } = await runF5({ env: TWO_DOMAINS_ENV, headers: { ...AUTH_HEADERS, origin: 'https://walrus.walbox.app', host: 'walrus.walbox.app' } });
+  assert.equal(res.statusCode, 200);
+  assert.equal(sent[0].redirect_url, 'https://walrus.walbox.app/kitchen/status?orderId=ord-f4&sumup=return');
+});
+
+test('Incidente 06/12: Natale dal dominio vecchio -> pagina Natale sullo stesso dominio', async () => {
+  const { res, sent } = await runF5({ env: TWO_DOMAINS_ENV, order: f4Order({ venue_id: 'walrus-natale' }), headers: { ...AUTH_HEADERS, origin: 'https://walbox-from-zero-v2.vercel.app' } });
+  assert.equal(res.statusCode, 200);
+  assert.equal(sent[0].redirect_url, 'https://walbox-from-zero-v2.vercel.app/kitchen/natale?orderId=ord-f4&sumup=return');
+  assert.equal(sent[0].description, 'Walrus Pub — pacco di Natale ord-f4');
+});
+
+test('Incidente 06/12: Origin fuori allowlist -> dominio di produzione, mai il dominio estraneo', async () => {
+  const { res, sent } = await runF5({ env: TWO_DOMAINS_ENV, headers: { ...AUTH_HEADERS, origin: 'https://walrus.walbox.app.evil.com', host: 'evil.com' } });
+  assert.equal(res.statusCode, 200);
+  assert.equal(sent[0].redirect_url, 'https://walrus.walbox.app/kitchen/status?orderId=ord-f4&sumup=return');
+  assert.ok(!JSON.stringify(sent[0]).includes('evil'));
+});
+
+test('Incidente 06/12: fuori Production un Origin in allowlist non sblocca il checkout (fail closed)', async () => {
+  assertFailClosed(await runF5({ env: { VERCEL_ENV: 'preview' }, headers: { ...AUTH_HEADERS, origin: 'https://walbox-from-zero-v2.vercel.app' } }));
+});
+
 test('Natale F2: ordine venue walrus-natale -> redirect alla pagina Natale, descrizione pacco, importo e webhook invariati', async () => {
   const { res, sent } = await runF5({ order: f4Order({ venue_id: 'walrus-natale' }) });
   assert.equal(res.statusCode, 200);
