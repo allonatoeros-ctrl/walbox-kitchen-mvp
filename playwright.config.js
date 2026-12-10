@@ -1,5 +1,12 @@
 import { defineConfig, devices } from '@playwright/test';
 
+// Guardia anti-produzione: la suite gira solo contro uno stack Supabase LOCALE.
+// Avvialo con scripts/e2e-local-stack.sh e carica le env: eval "$(scripts/e2e-local-stack.sh env)".
+const supabaseUrl = process.env.VITE_SUPABASE_URL || '';
+if (!/^http:\/\/(127\.0\.0\.1|localhost):\d+/.test(supabaseUrl)) {
+  throw new Error(`E2E_HARNESS_REFUSED: VITE_SUPABASE_URL non locale (${supabaseUrl || 'vuota'})`);
+}
+
 export default defineConfig({
   testDir: './tests/e2e',
   // F-SEC-2 (Kitchen staff guard) ha il proprio harness dedicato in playwright.fsec2.config.js,
@@ -30,6 +37,10 @@ export default defineConfig({
     url: 'http://127.0.0.1:5174',
     reuseExistingServer: false,
     timeout: 120 * 1000,
-    env: { VITE_E2E_BYPASS_STAFF_AUTH: 'true' },
+    env: {
+      VITE_E2E_BYPASS_STAFF_AUTH: 'true',
+      VITE_SUPABASE_URL: supabaseUrl,
+      VITE_SUPABASE_ANON_KEY: process.env.VITE_SUPABASE_ANON_KEY || '',
+    },
   },
 });
