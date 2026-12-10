@@ -1,5 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { gotoSeedOrigin } from './helpers/navigation.js';
+import { mockCancelWithPaymentCheck } from './helpers/network.js';
+import { seedSupabaseSession } from './helpers/supabaseSession.js';
 
 const LS_ORDERS = 'walbox_kitchen_orders_demo';
 const LS_MENU = 'walbox_kitchen_menu_availability';
@@ -260,6 +262,10 @@ test.describe('Kitchen Service Pressure Test', () => {
   });
 
   test('2b. cancels a pending counter order with a preset reason', async ({ page }) => {
+    // cancelOrder (useKitchenOrders.js) chiede una sessione e chiama /api/kitchen-cancel-with-payment-check: sessione finta
+    // + endpoint mockato (come i test 14/15 del flusso cliente). Il bypass E2E salta solo il guard UI.
+    await mockCancelWithPaymentCheck(page);
+    await seedSupabaseSession(page);
     await page.goto('/kitchen/staff');
     await expect(page).toHaveURL(/\/kitchen\/solo/);
 

@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { gotoSeedOrigin } from './helpers/navigation.js';
+import { mockKitchenServiceState } from './helpers/network.js';
 
 const LS_ORDERS = 'walbox_kitchen_orders_demo';
 
@@ -564,6 +565,9 @@ test.describe('Kitchen — Solo Service: KITCHEN_OPEN_CLOSE_V1', () => {
   });
 
   test('22. riaprire non chiede conferma, anche partendo da uno stato CHIUSA in cache locale', async ({ page }) => {
+    // Stato servizio CHIUSA simulato lato "server" (mock della lettura kitchen_service_state): col DB locale vero
+    // la cucina e' APERTA (migration) e sovrascriverebbe la cache, quindi il test non dipenderebbe piu' dall'ambiente.
+    await mockKitchenServiceState(page, false);
     await page.goto('/kitchen/solo');
     await page.evaluate(
       ({ key }) => localStorage.setItem(key, JSON.stringify({ isOpen: false })),

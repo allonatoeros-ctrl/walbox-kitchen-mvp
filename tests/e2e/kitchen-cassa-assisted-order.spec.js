@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { gotoSeedOrigin } from './helpers/navigation.js';
 import { kitchenMenuItems } from '../../src/data/kitchenMockData.js';
+import { combo, fmtCassa } from './helpers/menuPrices.js';
 
 // MODALITÀ CASSA — ordine assistito staff (/kitchen/cassa).
 //
@@ -64,10 +65,33 @@ async function mockEmptyMenuAvailability(page) {
 
 async function mockKitchenRpcs(page, { fulfillmentType = 'eat_here', total = 17.0 } = {}) {
   const sent = { create: null, payment: null };
+  // Riga kitchen_orders "lato server" dell'ordine creato/incassato: la lettura (poll di useKitchenOrders) la restituisce
+  // come farebbe il DB vero. Una lista remota VUOTA svuota la cache staff (fix 3987ecf, "clear stale staff orders when
+  // remote is empty"): un mock che risponde [] dopo la creazione farebbe sparire l'ordine, non e' un'app rotta.
+  let serverRow = null;
   await mockAnonymousAuth(page);
 
   await page.route('**/rest/v1/rpc/kitchen_customer_create_order', async (route) => {
     sent.create = route.request().postDataJSON();
+    serverRow = {
+      id: ORDER_ID,
+      order_code: ORDER_CODE,
+      venue_id: 'walrus-main',
+      nickname: sent.create?.p_nickname ?? 'BANCO',
+      status: 'pending_counter_payment',
+      total,
+      payment_status: 'pending_counter_payment',
+      payment_method: null,
+      fulfillment_type: sent.create?.p_fulfillment_type ?? fulfillmentType,
+      created_at: new Date().toISOString(),
+      customer_note: sent.create?.p_customer_note ?? null,
+      kitchen_order_items: (sent.create?.p_items ?? []).map((i) => ({
+        item_id: i.item_id,
+        name: kitchenMenuItems.find((m) => m.id === i.item_id)?.name ?? i.item_id,
+        quantity: i.quantity,
+        price: kitchenMenuItems.find((m) => m.id === i.item_id)?.price ?? 0,
+      })),
+    };
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -92,6 +116,9 @@ async function mockKitchenRpcs(page, { fulfillmentType = 'eat_here', total = 17.
 
   await page.route('**/rest/v1/rpc/kitchen_payment_record_counter', async (route) => {
     sent.payment = route.request().postDataJSON();
+    if (serverRow) {
+      serverRow = { ...serverRow, status: 'received', payment_status: 'paid', payment_method: sent.payment?.p_method ?? null, paid_at: new Date().toISOString() };
+    }
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -109,11 +136,10 @@ async function mockKitchenRpcs(page, { fulfillmentType = 'eat_here', total = 17.
     });
   });
 
-  // Il poll/realtime di useKitchenOrders legge kitchen_orders dal progetto reale: una risposta
-  // vuota lascia intatto l'ordine appena creato via mock (useKitchenOrders.js, `if (!data?.length)
-  // return`), evitando che dati di produzione sovrascrivano lo stato del test.
+  // Il poll/realtime di useKitchenOrders legge kitchen_orders: risponde il mock (vuoto finche' non c'e' un ordine,
+  // poi la riga dell'ordine creato/incassato), mai il DB.
   await page.route('**/rest/v1/kitchen_orders*', (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: '[]' })
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(serverRow ? [serverRow] : []) })
   );
 
   return sent;
@@ -319,16 +345,18 @@ test('C11. Catalogo base invariato + 3 MENU FALLO PESANTE esposti nei Pesi Massi
   }
   expect(rendered).toBe(kitchenMenuItems.length);
 
-  // Pesi Massimi: MENU OTTOBRE (2026-10-28) il MENU Pulled Pork sta sul Box (item-018), con
-  // Pastrami e Brisket; il panino Pulled Pork (item-009) si vende solo singolo.
+  // Pesi Massimi: dal 2026-10-30 (2a7abaf, kitchenMockData.js) il MENU Pulled Pork sta sul PANINO (item-009), con
+  // Pastrami e Brisket; il Box Pulled Pork (item-018) si vende solo singolo, senza MENU.
   await page.getByTestId('cassa-tab-bbq').click();
-  await expect(page.getByTestId('cassa-menu-item-018')).toBeVisible();
+  await expect(page.getByTestId('cassa-menu-item-009')).toBeVisible();
   await expect(page.getByTestId('cassa-menu-item-010')).toBeVisible();
   await expect(page.getByTestId('cassa-menu-item-011')).toBeVisible();
-  await expect(page.getByTestId('cassa-menu-item-009')).toHaveCount(0);
-  // Due prezzi sul bottone MENU: birra / bibita.
-  await expect(page.getByTestId('cassa-menu-item-018')).toContainText('€ 15.90 / 13.90');
-  await expect(page.getByTestId('cassa-menu-item-010')).toContainText('€ 17.90 / 16.90');
+  await expect(page.getByTestId('cassa-menu-item-018')).toHaveCount(0);
+  // Due prezzi sul bottone MENU: birra / bibita (fonte: kitchenPesiMassimiCombos + migration 20261030150000, oggi uguali).
+  for (const id of ['item-009', 'item-010', 'item-011']) {
+    const c = combo(id);
+    await expect(page.getByTestId(`cassa-menu-${id}`)).toContainText(`${fmtCassa(c.price)} / ${c.softDrink.price.toFixed(2)}`);
+  }
 });
 
 test('C12. MENU FALLO PESANTE: birra obbligatoria, riga carrello e totale corretti', async ({ page }) => {
@@ -336,13 +364,13 @@ test('C12. MENU FALLO PESANTE: birra obbligatoria, riga carrello e totale corret
   await mockEmptyMenuAvailability(page);
   await page.goto('/kitchen/cassa');
   await page.getByTestId('cassa-tab-bbq').click();
+  const MENU = combo('item-009'); // MENU Pulled Pork sul panino: item-040 (birra) / item-060 (bibita)
 
-  await page.getByTestId('cassa-menu-item-018').click();
+  await page.getByTestId('cassa-menu-item-009').click();
   await expect(page.getByTestId('cassa-combo-panel')).toBeVisible();
-  // Box: le patate sono gia dentro, il pannello non le promette a parte.
-  await expect(page.getByTestId('cassa-combo-panel')).toContainText('INCLUDE 1 BIRRA O BIBITA');
-  await expect(page.getByTestId('cassa-combo-panel')).not.toContainText('PATATE AL FORNO');
-  await expect(page.getByTestId('cassa-combo-prices')).toHaveText('BIRRA € 15.90 · BIBITA € 13.90');
+  // Panino: le patate al forno sono incluse a parte (il Box non ha piu MENU).
+  await expect(page.getByTestId('cassa-combo-panel')).toContainText('INCLUDE PATATE AL FORNO + 1 BIRRA O BIBITA');
+  await expect(page.getByTestId('cassa-combo-prices')).toHaveText(`BIRRA ${fmtCassa(MENU.price)} · BIBITA ${fmtCassa(MENU.softDrink.price)}`);
   // Senza birra scelta il MENU non è aggiungibile.
   await expect(page.getByTestId('cassa-combo-add')).toBeDisabled();
   await page.getByTestId('cassa-combo-beer-item-051').click();
@@ -350,9 +378,9 @@ test('C12. MENU FALLO PESANTE: birra obbligatoria, riga carrello e totale corret
   await page.getByTestId('cassa-combo-add').click();
   await expect(page.getByTestId('cassa-combo-panel')).toHaveCount(0);
 
-  // Riga carrello del combo (id composito solo-UI) + totale €15,90 — prezzo variante birra del Box.
-  await expect(page.getByTestId('cassa-line-item-040::item-051')).toBeVisible();
-  await expect(page.getByTestId('cassa-total')).toHaveText('€ 15.90');
+  // Riga carrello del combo (id composito solo-UI) + totale al prezzo variante birra.
+  await expect(page.getByTestId(`cassa-line-${MENU.id}::item-051`)).toBeVisible();
+  await expect(page.getByTestId('cassa-total')).toHaveText(fmtCassa(MENU.price));
   await expect(page.getByTestId('cassa-count')).toHaveText('1');
 });
 
@@ -361,22 +389,23 @@ test('C13. MENU: stesso Peso Massimo con birre diverse resta su due righe distin
   await mockEmptyMenuAvailability(page);
   await page.goto('/kitchen/cassa');
   await page.getByTestId('cassa-tab-bbq').click();
+  const MENU = combo('item-009');
 
-  await page.getByTestId('cassa-menu-item-018').click();
+  await page.getByTestId('cassa-menu-item-009').click();
   await page.getByTestId('cassa-combo-beer-item-051').click();
   await page.getByTestId('cassa-combo-add').click();
 
-  await page.getByTestId('cassa-menu-item-018').click();
+  await page.getByTestId('cassa-menu-item-009').click();
   await page.getByTestId('cassa-combo-beer-item-052').click();
   await page.getByTestId('cassa-combo-add').click();
 
   await expect(page.getByTestId('cassa-count')).toHaveText('2');
-  await expect(page.getByTestId('cassa-line-item-040::item-051')).toBeVisible();
-  await expect(page.getByTestId('cassa-line-item-040::item-052')).toBeVisible();
+  await expect(page.getByTestId(`cassa-line-${MENU.id}::item-051`)).toBeVisible();
+  await expect(page.getByTestId(`cassa-line-${MENU.id}::item-052`)).toBeVisible();
 });
 
 test('C14. MENU con BIBITA (H4 + MENU OTTOBRE): acqua esclusa, prezzo bibita, payload sulla variante bibita', async ({ page }) => {
-  const sent = await mockKitchenRpcs(page, { fulfillmentType: 'eat_here', total: 16.9 });
+  const sent = await mockKitchenRpcs(page, { fulfillmentType: 'eat_here', total: combo('item-010').softDrink.price });
   await mockEmptyMenuAvailability(page);
   await page.goto('/kitchen/cassa');
   await page.getByTestId('cassa-tab-bbq').click();
@@ -392,14 +421,14 @@ test('C14. MENU con BIBITA (H4 + MENU OTTOBRE): acqua esclusa, prezzo bibita, pa
   }
 
   await page.getByTestId('cassa-combo-beer-item-051').click();
-  await expect(page.getByTestId('cassa-combo-add')).toHaveText('AGGIUNGI MENU · € 17.90');
+  await expect(page.getByTestId('cassa-combo-add')).toHaveText(`AGGIUNGI MENU · ${fmtCassa(combo('item-010').price)}`);
   await page.getByTestId('cassa-combo-drink-item-047').click();
-  await expect(page.getByTestId('cassa-combo-add')).toHaveText('AGGIUNGI MENU · € 16.90');
+  await expect(page.getByTestId('cassa-combo-add')).toHaveText(`AGGIUNGI MENU · ${fmtCassa(combo('item-010').softDrink.price)}`);
   await page.getByTestId('cassa-combo-add').click();
   await expect(page.getByTestId('cassa-combo-panel')).toHaveCount(0);
 
   await expect(page.getByTestId('cassa-line-item-061::item-047')).toBeVisible();
-  await expect(page.getByTestId('cassa-total')).toHaveText('€ 16.90');
+  await expect(page.getByTestId('cassa-total')).toHaveText(fmtCassa(combo('item-010').softDrink.price));
 
   // Il server prezza per item_id: nel payload va la variante bibita, mai l'id composito.
   await page.getByTestId('cassa-fulfillment-eat_here').click();
@@ -409,7 +438,7 @@ test('C14. MENU con BIBITA (H4 + MENU OTTOBRE): acqua esclusa, prezzo bibita, pa
   expect(sent.create.p_customer_note).toContain('BIBITA INCLUSA: PEPSI ZERO');
 });
 
-test('C15. MENU OTTOBRE: patate finite bloccano il MENU di Pastrami/Brisket, non quello del Box', async ({ page }) => {
+test('C15. Patate finite bloccano il MENU di Pulled Pork/Pastrami/Brisket; il Box (venduto da solo) resta ordinabile', async ({ page }) => {
   await mockAnonymousAuth(page);
   await mockEmptyMenuAvailability(page);
   await page.addInitScript(() => {
@@ -418,10 +447,12 @@ test('C15. MENU OTTOBRE: patate finite bloccano il MENU di Pastrami/Brisket, non
   await page.goto('/kitchen/cassa');
   await page.getByTestId('cassa-tab-bbq').click();
 
-  await expect(page.getByTestId('cassa-menu-item-010')).toBeDisabled();
-  await expect(page.getByTestId('cassa-menu-item-010')).toContainText('CONTORNO NON DISP.');
-  await expect(page.getByTestId('cassa-menu-item-018')).toBeEnabled();
-  await page.getByTestId('cassa-menu-item-018').click();
-  await page.getByTestId('cassa-combo-drink-item-064').click();
-  await expect(page.getByTestId('cassa-combo-add')).toHaveText('AGGIUNGI MENU · € 13.90');
+  // Tutti e tre i MENU includono le Patate al Forno (item-058): senza patate sono bloccati.
+  for (const id of ['item-009', 'item-010', 'item-011']) {
+    await expect(page.getByTestId(`cassa-menu-${id}`)).toBeDisabled();
+    await expect(page.getByTestId(`cassa-menu-${id}`)).toContainText('CONTORNO NON DISP.');
+  }
+  // Il Box non ha MENU (2a7abaf) e si vende comunque da solo.
+  await expect(page.getByTestId('cassa-menu-item-018')).toHaveCount(0);
+  await expect(page.getByTestId('cassa-item-item-018')).toBeEnabled();
 });
