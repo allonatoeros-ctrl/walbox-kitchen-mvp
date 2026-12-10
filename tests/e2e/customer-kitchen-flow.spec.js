@@ -1,5 +1,8 @@
 import { test, expect } from '@playwright/test';
 import { gotoSeedOrigin } from './helpers/navigation.js';
+import { seedSupabaseSession } from './helpers/supabaseSession.js';
+import { mockKitchenServiceState, mockCancelWithPaymentCheck } from './helpers/network.js';
+import { menuItem, combo, fmt, fmtFixed, supplement, beerExtra } from './helpers/menuPrices.js';
 
 // Storage STAFF/CASSA: cache della lista ordini del locale. Usata solo dagli scenari staff
 // (/kitchen/staff, /kitchen/solo); nessuna pagina cliente la legge piu'.
@@ -382,6 +385,8 @@ test('3i. Checkout takeaway: ordine creato con fulfillment_type=takeaway, redire
 // Stesso pattern double-goto di 3b (seed localStorage, poi reload) per far leggere l'hook al
 // primo mount con lo stato già chiuso in cache.
 test('3j. Cucina chiusa: banner visibile, menu navigabile, invio ordine bloccato lato cliente', async ({ page }) => {
+  // Lo stato servizio vero (DB) e' APERTA: lo si simula chiuso con un mock, cosi' il test non dipende dall'ambiente.
+  await mockKitchenServiceState(page, false);
   await page.goto('/kitchen?table=12&nickname=Eros');
   await page.evaluate(
     ({ key }) => localStorage.setItem(key, JSON.stringify({ isOpen: false })),
@@ -582,7 +587,8 @@ test('3g2. Hamburger: apre il pannello CATEGORIE, BIRRE attiva la linguetta e ch
   const panel = page.getByRole('dialog', { name: 'Categorie del menu' });
   await expect(panel).toBeVisible();
   await expect(hamburger).toHaveAttribute('aria-expanded', 'true');
-  await expect(panel.getByRole('button')).toHaveCount(10); // 9 categorie + chiudi
+  // 12 voci di MENU_GROUPS (CustomerKitchenMenu.jsx: 11 categorie + la scorciatoia CICCHETTO VEG) + il tasto chiudi.
+  await expect(panel.getByRole('button')).toHaveCount(13);
 
   await panel.getByRole('button', { name: 'BIRRE', exact: true }).click();
   await expect(panel).toHaveCount(0);
@@ -757,24 +763,7 @@ async function readOrders(page) {
 // .env.local, quindi senza mock l'endpoint vero risponderebbe con l'ordine non trovato e il test
 // misurerebbe quello, non la UI di Solo Service. Il mock restituisce la risposta come farebbe il
 // server (outcome/order), riflettendo il motivo davvero inviato.
-async function mockCancelOrderRpc(page) {
-  await page.route('**/api/kitchen-cancel-with-payment-check', async (route) => {
-    const body = route.request().postDataJSON();
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        outcome: 'cancelled',
-        order: {
-          id: body?.order_id,
-          status: 'cancelled',
-          cancel_reason: body?.reason ?? null,
-          cancelled_at: new Date().toISOString(),
-        },
-      }),
-    });
-  });
-}
+const mockCancelOrderRpc = mockCancelWithPaymentCheck;
 
 // ── QA-1: Happy Path ───────────────────────────────────────────────
 // STAFF UX CONSOLIDATION FASE 1 (2026-09-07): /kitchen/staff ora reindirizza a /kitchen/solo,
@@ -911,6 +900,9 @@ test('13. Nota interna staff su ordine bancone', async ({ page }) => {
 test('14. Annulla ordine con motivo preset', async ({ page }) => {
   await mockCancelOrderRpc(page);
   await seedOrders(page, [makeQAOrder({ status: 'pending_counter_payment' })]);
+  // cancelOrder (useKitchenOrders.js) chiede una sessione prima di chiamare l'endpoint: il bypass
+  // E2E salta solo il guard UI, quindi se ne semina una finta (l'endpoint e' mockato).
+  await seedSupabaseSession(page);
   await page.goto('/kitchen/staff');
   await expect(page).toHaveURL(/\/kitchen\/solo/);
 
@@ -939,6 +931,9 @@ test('15. Annulla con motivo personalizzato', async ({ page }) => {
   // del test originale (annullare con un motivo diverso dal default).
   await mockCancelOrderRpc(page);
   await seedOrders(page, [makeQAOrder({ status: 'pending_counter_payment' })]);
+  // cancelOrder (useKitchenOrders.js) chiede una sessione prima di chiamare l'endpoint: il bypass
+  // E2E salta solo il guard UI, quindi se ne semina una finta (l'endpoint e' mockato).
+  await seedSupabaseSession(page);
   await page.goto('/kitchen/staff');
   await expect(page).toHaveURL(/\/kitchen\/solo/);
 
@@ -1096,6 +1091,9 @@ test('21. FALLO PESANTE (H7 fase 1): SCEGLI COME LO VUOI — un solo prezzo in a
   // Restyling hero: le schede sono sempre aperte, nessun accordion da aprire.
   // MENU OTTOBRE (2026-10-28): il panino Pulled Pork non ha piu il MENU, si prova sul Pastrami.
   const openCard = page.locator('.pm-list .pc-card', { hasText: 'Pastrami' });
+  // Prezzi dalla fonte dati (kitchenMockData + migration 20261030150000): menu 20 €, stesso prezzo con birra o bibita.
+  const PASTRAMI = menuItem('item-010');
+  const MENU = combo('item-010');
 
   // Titolo + due opzioni esplicite; default SOLO PANINO selezionato.
   await expect(openCard.locator('.pmx-title')).toHaveText('SCEGLI COME LO VUOI');
@@ -1105,7 +1103,7 @@ test('21. FALLO PESANTE (H7 fase 1): SCEGLI COME LO VUOI — un solo prezzo in a
   await expect(menuOption).not.toHaveClass(/pmx-opt--on/);
 
   // Un solo prezzo in alto (il panino) e NIENTE "+" che aggiunge prima della scelta.
-  await expect(openCard.locator('.pc-buy .pc-price')).toHaveText('14,50 €');
+  await expect(openCard.locator('.pc-buy .pc-price')).toHaveText(fmt(PASTRAMI.price));
   await expect(openCard.locator('.pc-buy .pc-cta')).toHaveCount(0);
   await expect(openCard.locator('.pc-buy .pc-stepper')).toHaveCount(0);
   // Le due scelte non ripetono il prezzo del panino e la parola COMBO non compare.
@@ -1115,18 +1113,18 @@ test('21. FALLO PESANTE (H7 fase 1): SCEGLI COME LO VUOI — un solo prezzo in a
   // Default SOLO PANINO: UN solo pulsante d'acquisto in fondo, col prezzo del panino; selettore bevanda nascosto.
   const soloCta = openCard.getByTestId('pmx-solo-cta');
   await expect(soloCta).toBeEnabled();
-  await expect(soloCta).toHaveText('AGGIUNGI PANINO · 14,50 €');
+  await expect(soloCta).toHaveText(`AGGIUNGI PANINO · ${fmt(PASTRAMI.price)}`);
   await expect(openCard.getByRole('button', { name: /^Aggiungi Pastrami/i })).toBeEnabled();
   await expect(openCard.locator('.pmx-beer')).toHaveCount(0);
   await expect(openCard.getByTestId('fallo-pesante-cta')).toHaveCount(0);
 
-  // Opzione MENU: nome unico, sottotitolo fisso, supplemento calcolato dai dati (16,90 − 14,50), niente prezzi finali.
+  // Opzione MENU: nome unico, sottotitolo fisso, supplemento calcolato dai dati (prezzo MENU − prezzo panino), niente prezzi finali.
   await expect(menuOption).toContainText('FALLO PESANTE');
   await expect(menuOption).not.toContainText('MENU · FALLO PESANTE');
   await expect(openCard.getByTestId('fallo-pesante-includes')).toHaveText('Panino + patate + da bere');
-  await expect(openCard.getByTestId('fallo-pesante-price')).toHaveText('+2,40 €');
+  await expect(openCard.getByTestId('fallo-pesante-price')).toHaveText(`+${fmt(supplement('item-010'))}`);
   await expect(openCard.getByTestId('fallo-pesante-prices')).toHaveCount(0);
-  await expect(menuOption).not.toContainText(/16,90|17,90|CON BIRRA|CON BIBITA/);
+  await expect(menuOption).not.toContainText(new RegExp(`${MENU.price} €|CON BIRRA|CON BIBITA`));
 
   // Seleziono MENU: evidenziato, appare "SCEGLI DA BERE", pulsante spento finché non si sceglie.
   await menuOption.click();
@@ -1142,9 +1140,9 @@ test('21. FALLO PESANTE (H7 fase 1): SCEGLI COME LO VUOI — un solo prezzo in a
   await expect(beersLabel).toHaveCount(0);
   await openCard.getByTestId('fallo-pesante-group-drinks').click();
   await expect(drinksLabel).toHaveText('BIBITE · comprese');
-  // Birre col loro extra (17,90 − 16,90 = +1 €), calcolato dai dati.
+  // Birre: extra = prezzo MENU con birra − prezzo MENU con bibita, calcolato dai dati (oggi 0: stesso prezzo, "comprese").
   await openCard.getByTestId('fallo-pesante-group-beers').click();
-  await expect(beersLabel).toHaveText('BIRRE · +1 €');
+  await expect(beersLabel).toHaveText(beerExtra('item-010') > 0 ? `BIRRE · +${fmt(beerExtra('item-010'))}` : 'BIRRE · comprese');
   const heavyCta = openCard.getByTestId('fallo-pesante-cta');
   // Nessuna bevanda scelta: il pulsante resta spento, nessun add silenzioso.
   await expect(heavyCta).toBeDisabled();
@@ -1160,7 +1158,7 @@ test('21. FALLO PESANTE (H7 fase 1): SCEGLI COME LO VUOI — un solo prezzo in a
   await expect(beerDetail.locator('.pm-beer-detail-name')).toHaveText('KEILER HELLES');
   await expect(beerDetail.locator('.pm-beer-detail-story')).toContainText('Morbida');
   await expect(beerDetail.locator('.pm-beer-detail-meta')).toContainText('50 CL');
-  await expect(beerDetail.locator('.pm-beer-detail-meta')).toContainText('NEL MENU +1 €');
+  await expect(beerDetail.locator('.pm-beer-detail-meta')).toContainText(beerExtra('item-010') > 0 ? `NEL MENU +${fmt(beerExtra('item-010'))}` : 'COMPRESA NEL MENU');
   await expect(beerDetail.locator('.pm-beer-detail-meta')).not.toContainText(/COMBO/i);
   // Finché non si conferma, FALLO PESANTE resta disabilitato.
   await expect(heavyCta).toBeDisabled();
@@ -1170,16 +1168,16 @@ test('21. FALLO PESANTE (H7 fase 1): SCEGLI COME LO VUOI — un solo prezzo in a
   await expect(openCard.locator('.pm-beer-chosen-name')).toHaveText('DA BERE: KEILER HELLES');
   await expect(openCard.locator('.pm-beer-detail')).toHaveCount(0);
   await expect(heavyCta).toBeEnabled();
-  // Con la birra il MENU costa 17,90: il prezzo finale compare SOLO nel pulsante, non nella scelta.
-  await expect(heavyCta).toHaveText('AGGIUNGI IL MENU · 17,90 €');
-  await expect(menuOption.locator('.pmx-opt-price')).toHaveText('+2,40 €');
+  // Il prezzo finale del MENU compare SOLO nel pulsante, non nella scelta.
+  await expect(heavyCta).toHaveText(`AGGIUNGI IL MENU · ${fmt(MENU.price)}`);
+  await expect(menuOption.locator('.pmx-opt-price')).toHaveText(`+${fmt(supplement('item-010'))}`);
   await expect(openCard.locator('.pm-beer-chosen')).toHaveCount(1);
 
   // Tornando su SOLO PANINO il selettore birra sparisce e la CTA torna sul panino.
   await soloOption.click();
   await expect(openCard.locator('.pmx-beer')).toHaveCount(0);
   await expect(openCard.getByTestId('fallo-pesante-cta')).toHaveCount(0);
-  await expect(openCard.getByTestId('pmx-solo-cta')).toHaveText('AGGIUNGI PANINO · 14,50 €');
+  await expect(openCard.getByTestId('pmx-solo-cta')).toHaveText(`AGGIUNGI PANINO · ${fmt(PASTRAMI.price)}`);
   await expect(openCard.getByRole('button', { name: /^Aggiungi Pastrami/i })).toBeEnabled();
 
   // Ripasso a MENU: la birra scelta è ricordata, CTA attiva.
@@ -1187,10 +1185,10 @@ test('21. FALLO PESANTE (H7 fase 1): SCEGLI COME LO VUOI — un solo prezzo in a
   await expect(openCard.locator('.pm-beer-chosen-name')).toHaveText('DA BERE: KEILER HELLES');
   await expect(heavyCta).toBeEnabled();
   await heavyCta.click();
-  // Dopo l'aggiunta: "AGGIUNTO ✓" e pulsante spento ~1,5 s, poi torna "AGGIUNGI IL MENU · 17,90 €".
+  // Dopo l'aggiunta: "AGGIUNTO ✓" e pulsante spento ~1,5 s, poi torna "AGGIUNGI IL MENU · <prezzo>".
   await expect(heavyCta).toHaveText('AGGIUNTO ✓');
   await expect(heavyCta).toBeDisabled();
-  await expect(heavyCta).toHaveText('AGGIUNGI IL MENU · 17,90 €', { timeout: 4000 });
+  await expect(heavyCta).toHaveText(`AGGIUNGI IL MENU · ${fmt(MENU.price)}`, { timeout: 4000 });
   await expect(heavyCta).toBeEnabled();
 
   await page.getByRole('button', { name: /VAI ALLA CASSA/i }).click();
@@ -1199,7 +1197,7 @@ test('21. FALLO PESANTE (H7 fase 1): SCEGLI COME LO VUOI — un solo prezzo in a
   const row = page.locator('.kitch-drawer-row', { hasText: 'MENU · PANINO + PATATE + KEILER HELLES' });
   await expect(row.locator('.kitch-drawer-row-name')).toHaveText('PASTRAMI — FALLO PESANTE');
   await expect(row.locator('.kitch-drawer-row-detail')).toHaveText('MENU · PANINO + PATATE + KEILER HELLES');
-  await expect(row.locator('.kitch-drawer-row-price')).toHaveText('17,90 €');
+  await expect(row.locator('.kitch-drawer-row-price')).toHaveText(fmtFixed(MENU.price));
 });
 
 test('21a. FALLO PESANTE con BIBITA (H4 + MENU OTTOBRE): scelta diretta, prezzo bibita, acqua esclusa, nessuna anteprima', async ({ page }) => {
@@ -1208,6 +1206,8 @@ test('21a. FALLO PESANTE con BIBITA (H4 + MENU OTTOBRE): scelta diretta, prezzo 
   await openCategoryList(page, 'PESI MASSIMI');
 
   const openCard = page.locator('.pm-list .pc-card', { hasText: 'Brisket' });
+  // Prezzi dalla fonte dati (kitchenMockData + migration 20261030150000): menu 20 €, birra o bibita stesso prezzo.
+  const MENU = combo('item-011');
   await openCard.getByTestId('choose-menu').click();
   const heavyCta = openCard.getByTestId('fallo-pesante-cta');
   await expect(heavyCta).toBeDisabled();
@@ -1215,14 +1215,17 @@ test('21a. FALLO PESANTE con BIBITA (H4 + MENU OTTOBRE): scelta diretta, prezzo 
   // Birre invariate (6) nel gruppo BIRRA; nel gruppo BIBITA, sotto "BIBITE · comprese", le 7 bibite ammesse: l'acqua non c'e', Schweppes tolte.
   await openCard.getByTestId('fallo-pesante-group-beers').click();
   await expect(openCard.locator('.pm-beer-pills .pm-beer-pill')).toHaveCount(6);
-  await expect(openCard.getByTestId('fallo-pesante-beers-label')).toHaveText('BIRRE · +1 €');
+  await expect(openCard.getByTestId('fallo-pesante-beers-label')).toHaveText(beerExtra('item-011') > 0 ? `BIRRE · +${fmt(beerExtra('item-011'))}` : 'BIRRE · comprese');
   await openCard.getByTestId('fallo-pesante-group-drinks').click();
   await expect(openCard.getByTestId('fallo-pesante-drinks-label')).toHaveText('BIBITE · comprese');
   const drinks = openCard.locator('.pm-drink-pill');
   await expect(drinks).toHaveCount(7);
-  // Ogni pillola ha il suo riquadro foto (immagine o segnaposto): Fanta/Sprite/Estathe non hanno ancora il file, niente buco.
+  // Ogni pillola ha il suo riquadro foto (immagine o segnaposto), niente buco.
   await expect(openCard.locator('.pm-drink-pill .pm-beer-pill-photo')).toHaveCount(7);
-  await expect(openCard.locator('.pm-drink-pill .pm-beer-pill-photo--empty')).toHaveCount(4);
+  // Ora tutte e 7 hanno la foto (2ffb383: foto nuove Bevande): segnaposto attesi = bibite senza `image` nei dati (oggi 0).
+  const drinksWithoutPhoto = ['item-046', 'item-047', 'item-048', 'item-063', 'item-064', 'item-065', 'item-066']
+    .filter((id) => !menuItem(id).image).length;
+  await expect(openCard.locator('.pm-drink-pill .pm-beer-pill-photo--empty')).toHaveCount(drinksWithoutPhoto);
   await expect(openCard.locator('.pm-drink-pill', { hasText: 'Schweppes' })).toHaveCount(0);
   await expect(openCard.locator('.pm-drink-pill', { hasText: 'Estathé Limone' })).toHaveCount(1);
   await expect(openCard.locator('.pm-drink-pill', { hasText: 'Acqua' })).toHaveCount(0);
@@ -1234,18 +1237,18 @@ test('21a. FALLO PESANTE con BIBITA (H4 + MENU OTTOBRE): scelta diretta, prezzo 
   await expect(openCard.locator('.pm-beer-chosen-name')).toHaveText('DA BERE: PEPSI ZERO');
   await expect(openCard.locator('.pm-beer-chosen')).toHaveCount(1);
   await expect(heavyCta).toBeEnabled();
-  await expect(heavyCta).toHaveText('AGGIUNGI IL MENU · 16,90 €');
+  await expect(heavyCta).toHaveText(`AGGIUNGI IL MENU · ${fmt(MENU.softDrink.price)}`);
 
-  // Passare al gruppo BIRRA azzera la bibita (CTA torna "SCEGLI DA BERE"); scegliere la birra porta il prezzo a 17,90.
+  // Passare al gruppo BIRRA azzera la bibita (CTA torna "SCEGLI DA BERE"); con la birra il prezzo e' quello della variante birra.
   await openCard.getByTestId('fallo-pesante-group-beers').click();
   await expect(heavyCta).toHaveText('SCEGLI DA BERE');
   await openCard.locator('.pm-beer-pill', { hasText: 'Helles' }).click();
   await openCard.locator('.pm-beer-detail').getByRole('button', { name: 'SCEGLI QUESTA BIRRA' }).click();
   await expect(openCard.locator('.pm-beer-chosen-name')).toHaveText('DA BERE: KEILER HELLES');
   await expect(openCard.locator('.pm-drink-pill--on')).toHaveCount(0);
-  await expect(heavyCta).toHaveText('AGGIUNGI IL MENU · 17,90 €');
+  await expect(heavyCta).toHaveText(`AGGIUNGI IL MENU · ${fmt(MENU.price)}`);
 
-  // Torno sulla bibita e aggiungo: il sacco mostra la variante bibita, a 16,90 EUR.
+  // Torno sulla bibita e aggiungo: il sacco mostra la variante bibita, al suo prezzo.
   await openCard.getByTestId('fallo-pesante-group-drinks').click();
   await openCard.locator('.pm-drink-pill', { hasText: 'Pepsi Zero' }).click();
   await heavyCta.click();
@@ -1253,14 +1256,16 @@ test('21a. FALLO PESANTE con BIBITA (H4 + MENU OTTOBRE): scelta diretta, prezzo 
   const row = page.locator('.kitch-drawer-row', { hasText: 'MENU · PANINO + PATATE + PEPSI ZERO' });
   await expect(row.locator('.kitch-drawer-row-name')).toHaveText('BRISKET — FALLO PESANTE');
   await expect(row.locator('.kitch-drawer-row-detail')).toHaveText('MENU · PANINO + PATATE + PEPSI ZERO');
-  await expect(row.locator('.kitch-drawer-row-price')).toHaveText('16,90 €');
+  await expect(row.locator('.kitch-drawer-row-price')).toHaveText(fmtFixed(MENU.softDrink.price));
 });
 
 test('21b. CONTORNI (2026-09-19): Patate al Forno ordinabile come item singolo a €5,00', async ({ page }) => {
   await page.goto('/kitchen?table=12&nickname=Eros');
   await openCategoryList(page, 'CONTORNI');
 
-  const patate = page.locator('.ct-list .pc-card', { hasText: 'Patate al Forno' });
+  // CONTORNI ha 3 patate (Al Forno, Indecenti, Arrabbiate: 9694cb3) e le descrizioni citano "patate al forno":
+  // si seleziona per nome esatto della scheda.
+  const patate = page.locator('.ct-list .pc-card').filter({ has: page.locator('.pc-name', { hasText: /^Patate al Forno$/ }) });
   await expect(patate).toHaveCount(1);
   await expect(patate.locator('.pc-price')).toHaveText(/^5[\d,]*\s?€$/);
 
@@ -1311,45 +1316,55 @@ test('22. TAGLIERI (restyling hero): schede compatte sempre aperte con ingredien
   await expect(page.locator('.kitch-drawer-row-name', { hasText: 'FORMAGGI DISCUTIBILI' })).toBeVisible();
 });
 
-test('23. MENU OTTOBRE: il MENU Pulled Pork sta sul Box (niente patate a parte), il panino Pulled Pork non lo ha piu', async ({ page }) => {
+test('23. MENU Pulled Pork sul panino (19 €, 2a7abaf): il Box Pulled Pork si vende solo, senza scelta MENU', async ({ page }) => {
+  // Modello attuale: dal 2026-10-30 il MENU Pulled Pork sta sul PANINO (item-009 -> item-040/060, 19 €) e il Box
+  // e' "venduto da solo" (kitchenMockData.js: "si vende solo, senza menu"; migration 20261030150000, commit 2a7abaf).
   await page.clock.setFixedTime(new Date('2026-09-14T15:00:00'));
   await page.goto('/kitchen?table=12&nickname=Eros');
   await openCategoryList(page, 'PESI MASSIMI');
+  const PANINO = menuItem('item-009');
+  const BOX = menuItem('item-018');
+  const MENU = combo('item-009');
 
+  // Box: ordinabile solo singolo, nessuna scelta SOLO/MENU.
   const box = page.locator('.pm-list .pc-card', { hasText: 'Box Pulled Pork' });
   await expect(box).toHaveCount(1);
   await expect(box.getByRole('button', { name: /^Aggiungi Box Pulled Pork/i })).toBeEnabled();
-  // Scelta SOLO BOX / MENU: la copy non parla di panino ne' di patate a parte.
-  await expect(box.getByTestId('fallo-pesante-choose')).toBeVisible();
-  await expect(box.getByTestId('choose-solo')).toContainText('SOLO BOX');
-  await expect(box.getByTestId('fallo-pesante-includes')).toHaveText('Box con patate + da bere');
-  await expect(box.getByTestId('fallo-pesante-choose')).not.toContainText(/PANINO|PATATE AL FORNO/);
-  // Supplemento e extra birra calcolati dai dati: 13,90 − 11,50 = +2,40 €; birra 15,90 − 13,90 = +2 €.
-  await expect(box.getByTestId('fallo-pesante-price')).toHaveText('+2,40 €');
-  await expect(box.getByTestId('pmx-solo-cta')).toHaveText('AGGIUNGI BOX · 11,50 €');
-  // Box: allergeni non verificati → avviso al posto della lista (mai "nessun allergene").
-  await expect(box.getByTestId('allergens-unverified')).toHaveText('ALLERGENI DA CONFERMARE · CHIEDI AL BANCO');
+  await expect(box.getByTestId('fallo-pesante-choose')).toHaveCount(0);
+  await expect(box.getByTestId('choose-menu')).toHaveCount(0);
+  await expect(box.getByTestId('pmx-solo-cta')).toHaveText(`AGGIUNGI BOX · ${fmt(BOX.price)}`);
+  // Box: allergeni confermati da Eros il 2026-10-31 (21430a3, kitchenMockData.js item-018: uova, latte, glutine, senape,
+  // `allergensVerified: false` tolto). Niente piu avviso "DA CONFERMARE": la lista c'e' e nessun allergene e' omesso.
+  await expect(box.getByTestId('allergens-unverified')).toHaveCount(0);
+  await expect(box.locator('.pc-allergens')).toContainText('Allergeni:');
+  for (const allergen of BOX.allergens) {
+    await expect(box.locator('.pc-allergens')).toContainText(new RegExp(allergen, 'i'));
+  }
 
-  await box.getByTestId('choose-menu').click();
-  const cta = box.getByTestId('fallo-pesante-cta');
-  await box.getByTestId('fallo-pesante-group-beers').click();
-  await expect(box.getByTestId('fallo-pesante-beers-label')).toHaveText('BIRRE · +2 €');
-  await box.getByTestId('fallo-pesante-group-drinks').click();
-  await box.locator('.pm-drink-pill', { hasText: 'Fanta' }).click();
-  await expect(cta).toHaveText('AGGIUNGI IL MENU · 13,90 €');
+  // Panino Pulled Pork: ha il MENU (panino + patate + da bere), supplemento = prezzo MENU − prezzo panino.
+  const panino = page.locator('.pm-list .pc-card', { hasText: 'Pulled Pork' }).filter({ hasNotText: 'Box' }).first();
+  await expect(panino.getByTestId('fallo-pesante-choose')).toBeVisible();
+  await expect(panino.getByTestId('choose-solo')).toContainText('SOLO PANINO');
+  await expect(panino.getByTestId('fallo-pesante-includes')).toHaveText('Panino + patate + da bere');
+  await expect(panino.getByTestId('fallo-pesante-price')).toHaveText(`+${fmt(supplement('item-009'))}`);
+  await expect(panino.getByTestId('pmx-solo-cta')).toHaveText(`AGGIUNGI PANINO · ${fmt(PANINO.price)}`);
+
+  await panino.getByTestId('choose-menu').click();
+  const cta = panino.getByTestId('fallo-pesante-cta');
+  await panino.getByTestId('fallo-pesante-group-beers').click();
+  await expect(panino.getByTestId('fallo-pesante-beers-label')).toHaveText(
+    beerExtra('item-009') > 0 ? `BIRRE · +${fmt(beerExtra('item-009'))}` : 'BIRRE · comprese');
+  await panino.getByTestId('fallo-pesante-group-drinks').click();
+  await panino.locator('.pm-drink-pill', { hasText: 'Fanta' }).click();
+  await expect(cta).toHaveText(`AGGIUNGI IL MENU · ${fmt(MENU.softDrink.price)}`);
   await cta.click();
   await page.getByRole('button', { name: /VAI ALLA CASSA/i }).click();
-  const row = page.locator('.kitch-drawer-row', { hasText: 'MENU · BOX CON PATATE + FANTA' });
-  await expect(row.locator('.kitch-drawer-row-name')).toHaveText('BOX PULLED PORK — FALLO PESANTE');
-  await expect(row.locator('.kitch-drawer-row-price')).toHaveText('13,90 €');
-
-  // Il panino Pulled Pork resta vendibile da solo, senza scelta MENU.
-  const panino = page.locator('.pm-list .pc-card', { hasText: 'Pulled Pork' }).filter({ hasNotText: 'Box' }).first();
-  await expect(panino.getByRole('button', { name: /^Aggiungi Pulled Pork/i })).toBeEnabled();
-  await expect(panino.getByTestId('fallo-pesante-choose')).toHaveCount(0);
+  const row = page.locator('.kitch-drawer-row', { hasText: 'MENU · PANINO + PATATE + FANTA' });
+  await expect(row.locator('.kitch-drawer-row-name')).toHaveText('PULLED PORK — FALLO PESANTE');
+  await expect(row.locator('.kitch-drawer-row-price')).toHaveText(fmtFixed(MENU.softDrink.price));
 });
 
-test('23b. MENU OTTOBRE: patate finite → MENU di Pastrami/Brisket bloccati, MENU del Box ordinabile', async ({ page }) => {
+test('23b. MENU: patate finite → MENU di Pulled Pork/Pastrami/Brisket bloccati, il Box (venduto da solo) resta ordinabile', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-09-14T15:00:00'));
   await page.addInitScript(() => {
     localStorage.setItem('walbox_kitchen_menu_availability', JSON.stringify({ 'item-058': false }));
@@ -1357,16 +1372,20 @@ test('23b. MENU OTTOBRE: patate finite → MENU di Pastrami/Brisket bloccati, ME
   await page.goto('/kitchen?table=12&nickname=Eros');
   await openCategoryList(page, 'PESI MASSIMI');
 
-  const pastrami = page.locator('.pm-list .pc-card', { hasText: 'Pastrami' });
-  await expect(pastrami.getByTestId('choose-menu')).toBeDisabled();
-  await expect(pastrami.getByTestId('fallo-pesante-includes')).toHaveText('PATATE FINITE: SOLO PANINO');
+  // Tutti e tre i MENU includono le Patate al Forno (item-058, includesSide): senza patate niente MENU, solo panino.
+  for (const name of ['Pastrami', 'Brisket']) {
+    const card = page.locator('.pm-list .pc-card', { hasText: name });
+    await expect(card.getByTestId('choose-menu')).toBeDisabled();
+    await expect(card.getByTestId('fallo-pesante-includes')).toHaveText('PATATE FINITE: SOLO PANINO');
+  }
+  const pulled = page.locator('.pm-list .pc-card', { hasText: 'Pulled Pork' }).filter({ hasNotText: 'Box' }).first();
+  await expect(pulled.getByTestId('choose-menu')).toBeDisabled();
+  await expect(pulled.getByTestId('fallo-pesante-includes')).toHaveText('PATATE FINITE: SOLO PANINO');
 
+  // Il Box non ha MENU (2a7abaf) ed e' indipendente dalle patate a parte: resta ordinabile da solo.
   const box = page.locator('.pm-list .pc-card', { hasText: 'Box Pulled Pork' });
-  await expect(box.getByTestId('choose-menu')).toBeEnabled();
-  await box.getByTestId('choose-menu').click();
-  await box.getByTestId('fallo-pesante-group-drinks').click();
-  await box.locator('.pm-drink-pill', { hasText: 'Sprite' }).click();
-  await expect(box.getByTestId('fallo-pesante-cta')).toBeEnabled();
+  await expect(box.getByTestId('choose-menu')).toHaveCount(0);
+  await expect(box.getByTestId('pmx-solo-cta')).toBeEnabled();
 });
 
 test('23c. H7: pulsante unico anche per il solo panino — niente "+" in alto, doppio tap = 1 sola riga, "AGGIUNTO ✓" poi di nuovo attivo', async ({ page }) => {
@@ -1402,16 +1421,17 @@ test('23d. H7: doppio tap su AGGIUNGI IL MENU aggiunge un solo menu', async ({ p
   await openCategoryList(page, 'PESI MASSIMI');
 
   const brisket = page.locator('.pm-list .pc-card', { hasText: 'Brisket' });
+  const MENU = combo('item-011'); // prezzi dalla fonte dati (kitchenMockData + migration 20261030150000)
   await brisket.getByTestId('choose-menu').click();
-  await expect(brisket.getByTestId('fallo-pesante-price')).toHaveText('+1,90 €');
+  await expect(brisket.getByTestId('fallo-pesante-price')).toHaveText(`+${fmt(supplement('item-011'))}`);
   await brisket.getByTestId('fallo-pesante-group-drinks').click();
   await brisket.locator('.pm-drink-pill', { hasText: 'Pepsi Zero' }).click();
   const cta = brisket.getByTestId('fallo-pesante-cta');
-  await expect(cta).toHaveText('AGGIUNGI IL MENU · 16,90 €');
+  await expect(cta).toHaveText(`AGGIUNGI IL MENU · ${fmt(MENU.softDrink.price)}`);
   await cta.dblclick();
   await expect(cta).toHaveText('AGGIUNTO ✓');
   await expect(page.locator('.kitch-bottom-bar')).toContainText('1 · Vai alla cassa');
-  await expect(page.locator('.kitch-bottom-bar')).toContainText('16,90 €');
+  await expect(page.locator('.kitch-bottom-bar')).toContainText(fmtFixed(MENU.softDrink.price));
 });
 
 test('24. BEVANDE (restyling hero): schede compatte, nessuna foto rotta, nessun formato inventato', async ({ page }) => {
@@ -1750,44 +1770,6 @@ test('31. AC4 fix: ordine cancelled con payment_status pending — resta visibil
 // sotto l'altro, ciascuno con codice grande, stato/CTA/pagamento indipendenti; cancelled/delivered
 // esclusi; niente switcher orizzontale come UX principale; reconciliation SumUp al ritorno solo per
 // l'ordine il cui id combacia con `?orderId=`.
-
-async function seedSupabaseSession(page) {
-  const userId = '33333333-3333-3333-3333-333333333333';
-  const nowSeconds = Math.floor(Date.now() / 1000);
-  const expiresIn = 3600;
-  const b64 = (obj) => Buffer.from(JSON.stringify(obj)).toString('base64url');
-  const accessToken = [
-    b64({ alg: 'HS256', typ: 'JWT' }),
-    b64({
-      sub: userId, aud: 'authenticated', role: 'authenticated',
-      iat: nowSeconds, exp: nowSeconds + expiresIn, is_anonymous: true,
-    }),
-    'e2e-not-a-real-signature',
-  ].join('.');
-  const session = {
-    access_token: accessToken,
-    token_type: 'bearer',
-    expires_in: expiresIn,
-    expires_at: nowSeconds + expiresIn,
-    refresh_token: 'e2e-refresh-token',
-    user: {
-      id: userId, aud: 'authenticated', role: 'authenticated', email: '', phone: '',
-      is_anonymous: true, app_metadata: {}, user_metadata: {}, identities: [],
-      created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
-    },
-  };
-  // Stessa storage key che @supabase/supabase-js v2 usa per il client dell'app:
-  // `sb-<primo segmento dell'host di VITE_SUPABASE_URL>-auth-token` (es. `sb-127-auth-token` con
-  // l'URL locale degli E2E). Seedarla qui evita di dover davvero autenticare il browser per
-  // esercitare `supabase.auth.getSession()`.
-  // Si aspetta una pagina /kitchen stabile (i test chiamano prima gotoSeedOrigin, senza redirect).
-  await page.waitForURL(/\/kitchen/);
-  await page.evaluate(({ s, key }) => {
-    localStorage.setItem(key, JSON.stringify(s));
-  }, { s: session, key: SUPABASE_AUTH_STORAGE_KEY });
-}
-
-const SUPABASE_AUTH_STORAGE_KEY = `sb-${new URL(globalThis.process?.env?.VITE_SUPABASE_URL || 'https://pcrqfdzipotprqtuemso.supabase.co').hostname.split('.')[0]}-auth-token`;
 
 // Con una sessione presente, /kitchen/status rilegge kitchen_orders e la risposta del server
 // SOSTITUISCE la lista locale (mergeFetchedOrders): un mock vuoto cancellerebbe gli ordini
