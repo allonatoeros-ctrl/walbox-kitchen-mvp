@@ -5,16 +5,17 @@ READY_TO_STANDARDIZE). Questo doc fissa il contratto operativo per far girare la
 (`tests/e2e/f-sec-2-kitchen-guard.spec.js`) in modo deterministico, senza mai mettere credenziali
 o sessioni nel repo.
 
-## Account canonico
+## Utenti di test (solo stack locale)
 
-- **`staff87`** — account staff di test esistente (creato 2026-07-27), riga in
-  `kitchen_staff_members` per `venue_id='walrus-main'`, `role='staff'`. Email confermata, non
-  anonimo, non bannato, già usato per login in passato.
-- Nessun nuovo utente va creato per questo harness. Se `staff87` viene invalidato/ruotato, il
-  nuovo account deve rispettare gli stessi requisiti (vedi `ACCOUNT_TEST_REQUIREMENTS`
-  nell'audit citato sopra).
-- Password/credenziali `staff87`: vivono solo nel secret manager del team / nella testa di chi
-  esegue il login manuale. Mai in git, mai in log, mai in chat.
+L'harness gira SOLO contro lo stack Supabase locale (`scripts/e2e-local-stack.sh`), mai contro la
+produzione e mai con account reali (**`staff87` non va usato**: nessuna credenziale reale in test).
+
+- Gli utenti li crea `scripts/e2e-local-users.mjs` via admin API GoTrue locale: uno staff (riga in
+  `kitchen_staff_members`, `venue_id='walrus-main'`, `role='staff'`) e uno non-staff, email
+  `@example.test` inventate, email confermata.
+- Password casuali, usate solo per il login e mai salvate. Service role letta da
+  `supabase status -o env` dello stack locale, mai stampata né salvata.
+- Gli utenti spariscono a ogni `db reset` / `stop` dello stack: vanno ricreati a ogni run (lo fa il comando).
 
 ## Due harness separati, non intercambiabili
 
@@ -25,40 +26,39 @@ o sessioni nel repo.
   limitato allo stesso spec file. Porta dedicata (5194) per non collidere con un dev server
   già in esecuzione sotto il config principale (5174).
 
-Esecuzione dedicata:
+Esecuzione: un solo comando, che lancia suite standard, F-SEC-2 e gate notifiche
+(vedi `scripts/e2e-local-run.sh`):
 
 ```bash
-npx playwright test --config=playwright.fsec2.config.js
+npm run test:e2e:local
 ```
 
-## Come generare `FSEC2_STORAGE_STATE` (locale, senza password nel repo)
+Cosa fa, in ordine: avvia lo stack locale -> `db reset` -> suite standard (con bypass) -> `db reset`
+-> crea gli utenti locali -> F-SEC-2 **senza bypass**, con `FSEC2_STORAGE_STATE` e
+`FSEC2_NONSTAFF_STORAGE_STATE` impostate (0 skip richiesti, altrimenti la fase fallisce) -> gate
+notifiche. Prima di ogni fase controlla l'isolamento (URL locale validato con il parser `URL`, nessun
+riferimento al ref di produzione nelle env). Le fasi non si nascondono a vicenda; l'exit finale e'
+diverso da zero se una qualsiasi fallisce. Gli argomenti dopo `--` vanno solo alla suite standard.
 
-`FSEC2_STORAGE_STATE` è una variabile d'ambiente che punta a un file JSON di storageState
-Playwright (sessione Supabase salvata: cookie + localStorage), letto da
-`tests/e2e/f-sec-2-kitchen-guard.spec.js`. Il file **non va mai committato**.
+I due config di sicurezza (`playwright.fsec2.config.js`, `playwright.notif.config.js`) rifiutano di
+partire senza `VITE_SUPABASE_URL` locale (`E2E_HARNESS_REFUSED`); fsec2 rifiuta anche se
+`VITE_E2E_BYPASS_STAFF_AUTH` e' impostata. La guardia condivisa sta in `scripts/e2e-local-guard.mjs`
+(test: `node --test tests/unit/e2e-local-guard.test.mjs`).
 
-1. Avvia il dev server target della suite F-SEC-2 (porta 5194, stessa del config):
-   ```bash
-   npm run dev -- --host 127.0.0.1 --port 5194
-   ```
-2. In un terminale separato, apri un browser Playwright interattivo con salvataggio dello
-   storageState puntato alla cartella locale ignorata da git:
-   ```bash
-   npx playwright codegen --save-storage=tests/e2e/.auth/staff87.json http://127.0.0.1:5194/kitchen/login
-   ```
-3. Nel browser che si apre, fai login **manualmente** con le credenziali reali di `staff87`
-   (mai digitate in comandi shell, mai salvate in file di testo). Verifica di atterrare su
-   `/kitchen/solo` con `SOLO SERVICE MODE` visibile.
-4. Chiudi il browser: Playwright scrive lo storageState (sessione, non la password) in
-   `tests/e2e/.auth/staff87.json`. Questo path è in `.gitignore` — resta locale.
-5. Esegui la suite F-SEC-2 puntando l'env var al file appena creato:
-   ```bash
-   FSEC2_STORAGE_STATE="$(pwd)/tests/e2e/.auth/staff87.json" \
-     npx playwright test --config=playwright.fsec2.config.js
-   ```
+## Come funziona `FSEC2_STORAGE_STATE` (locale, senza password nel repo)
 
-Lo storageState va rigenerato (ripetendo i passi sopra) solo quando scade o viene invalidato
-(es. logout globale, rotazione password) — non richiede un nuovo audit ogni volta.
+`FSEC2_STORAGE_STATE` / `FSEC2_NONSTAFF_STORAGE_STATE` sono variabili d'ambiente che puntano a file
+JSON di storageState Playwright (sessione Supabase: localStorage per origine `http://127.0.0.1:5194`,
+chiave `sb-127-auth-token`), letti da `tests/e2e/f-sec-2-kitchen-guard.spec.js`. Li genera
+`scripts/e2e-local-users.mjs` in una cartella `mktemp -d` **fuori dal repo** e ne stampa solo i
+percorsi; i file non vanno mai committati. Nessun login manuale e nessuna password digitata.
+
+Per rigenerarli a mano (stack gia' attivo e `reset` fatto):
+
+```bash
+eval "$(scripts/e2e-local-stack.sh env)"
+node scripts/e2e-local-users.mjs "$(mktemp -d)"   # stampa i due percorsi
+```
 
 ## Comportamento senza `FSEC2_STORAGE_STATE`
 
@@ -66,10 +66,12 @@ Per design (fail-closed, nessuna auth reale richiesta in sandbox/CI senza creden
 
 - **T1** e **P1** (guard anonimo, nessuna sessione) girano sempre, con o senza
   `FSEC2_STORAGE_STATE` — verificano il fail-closed di base.
-- **T2**, **T3**, **T4** (richiedono una sessione, staff o non-staff) fanno
+- **T2**, **T3**, **T4**, **T7**, **T8** (richiedono una sessione, staff o non-staff) fanno
   `test.skip(!STORAGE_STATE, '<motivo esplicito>')` quando l'env var è assente o vuota: risultato
   Playwright `skipped`, motivo visibile nel report (`list` reporter), mai un falso PASS né un
   errore silenzioso.
+
+Con `npm run test:e2e:local` le variabili sono sempre impostate: gli skip sono trattati come fallimento.
 
 Non serve modificare lo spec per rendere questo comportamento esplicito: il messaggio di skip è
 già descrittivo (`storageState staff non fornito (FSEC2_STORAGE_STATE)` /
@@ -81,6 +83,6 @@ Un risultato F-SEC-2 è significativo solo se letto dal config giusto:
 
 - Suite principale verde con T1/P1 **assenti** (esclusi via `testIgnore`) → normale, non è un
   falso positivo.
-- Suite F-SEC-2 dedicata: T1/P1 devono essere PASS sempre; T2/T3/T4 sono PASS con
-  `FSEC2_STORAGE_STATE` valido, `skipped` (motivo esplicito) senza — mai un fallimento silenzioso
+- Suite F-SEC-2 dedicata: T1/P1 devono essere PASS sempre; i test con sessione sono PASS con
+  le variabili storageState valide, `skipped` (motivo esplicito) senza — mai un fallimento silenzioso
   o un PASS senza aver eseguito nulla.

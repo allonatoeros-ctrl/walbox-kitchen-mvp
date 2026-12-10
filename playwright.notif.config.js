@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
+import { localSupabaseEnv } from './scripts/e2e-local-guard.mjs';
 
 // Config scoped F6 Notification Decision Gate: il gate dell'overlay notifiche esiste solo quando
 // la Web Push è configurata (VAPID presente). Il config principale NON imposta
@@ -7,6 +8,9 @@ import { defineConfig, devices } from '@playwright/test';
 // una chiave pubblica fittizia e limitiamo l'esecuzione al solo spec del gate, con porta dedicata.
 const FAKE_VAPID =
   'BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U';
+
+// Guardia anti-produzione: solo stack Supabase LOCALE (scripts/e2e-local-run.sh).
+const { url: supabaseUrl, anonKey: supabaseAnonKey } = localSupabaseEnv();
 
 export default defineConfig({
   testDir: './tests/e2e',
@@ -34,6 +38,8 @@ export default defineConfig({
     env: {
       VITE_E2E_BYPASS_STAFF_AUTH: 'true',
       VITE_WEB_PUSH_VAPID_PUBLIC_KEY: FAKE_VAPID,
+      VITE_SUPABASE_URL: supabaseUrl,
+      VITE_SUPABASE_ANON_KEY: supabaseAnonKey,
     },
   },
 });

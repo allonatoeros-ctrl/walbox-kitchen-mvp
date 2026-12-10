@@ -155,8 +155,37 @@ test('4. La scelta vale per l\'ordine, non globalmente: un nuovo ordine fa ricom
   await expect(page.getByTestId('notification-gate')).toContainText('D02');
 });
 
+// L'app mostra "NOTIFICHE ATTIVE" solo se il permesso e' concesso E il service worker ha una
+// PushSubscription reale (useWebPushSubscription, commit a2255c5): lo stub del solo permesso non basta.
+// Qui il service worker espone una subscription finta ma valida (endpoint + toJSON con le chiavi +
+// unsubscribe); nessun push reale, nessuna rete. Solo per i test che la richiedono.
+async function stubActivePushSubscription(page) {
+  await page.addInitScript(() => {
+    const fakeSubscription = {
+      endpoint: 'https://push.example.test/e2e-fake-subscription',
+      expirationTime: null,
+      toJSON() {
+        return {
+          endpoint: this.endpoint,
+          expirationTime: null,
+          keys: { p256dh: 'e2e-fake-p256dh-key', auth: 'e2e-fake-auth-secret' },
+        };
+      },
+      unsubscribe: async () => true,
+    };
+    const fakeRegistration = {
+      pushManager: { getSubscription: async () => fakeSubscription, subscribe: async () => fakeSubscription },
+    };
+    Object.defineProperty(navigator.serviceWorker, 'getRegistration', {
+      value: async () => fakeRegistration,
+      configurable: true,
+    });
+  });
+}
+
 test('5. Permesso già concesso -> nessun overlay, stato visibile "NOTIFICHE ATTIVE"', async ({ page }) => {
   await stubPermission(page, 'granted');
+  await stubActivePushSubscription(page);
   await mockVenueOrdersSelect(page);
   await seedOrder(page, makeOrder({ id: 'order-gate-5', orderCode: 'E05' }));
 
