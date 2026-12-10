@@ -28,6 +28,8 @@ import PosterCard from '../components/kitchen/PosterCard';
 import BevandeSection from '../components/kitchen/BevandeSection';
 import CustomerCheckout from '../components/kitchen/CustomerCheckout';
 import AnniversaryBanner from '../components/kitchen/AnniversaryBanner';
+import VigiliaPromoBanner from '../components/kitchen/VigiliaPromoBanner';
+import { VIGILIA_ITEM_ID, isPriceChangedError, vigiliaPriceChangedMessage, syncVigiliaLinePrice } from '../lib/kitchenVigiliaPromo';
 import EventSideChip from '../components/kitchen/EventSideChip';
 import { checkoutMissingAtSubmit, isValidCustomerName, normalizeCustomerName } from '../lib/kitchenCheckout';
 import { buildIncludedBeersNote, isEveningServiceActive } from '../lib/kitchenServiceRules';
@@ -291,6 +293,16 @@ export default function CustomerKitchenMenu() {
     if (items.length) setOrderItems(items);
     setCartRestored(true);
   }, [cartRestored, menuItems, restoredCart]);
+
+  // Promo VIGILIA: il prezzo di item-067 nel sacco segue sempre quello effettivo del catalogo
+  // (6 il 24, 8 altrimenti), anche a pagina aperta a cavallo di mezzanotte: il server rifiuta con
+  // `price_changed` un prezzo di riga diverso. Tocca solo item-067.
+  // Aggiornamento durante il render (pattern React "stato dal cambio di prop"), senza effect.
+  const [vigiliaSyncedMenu, setVigiliaSyncedMenu] = useState(menuItems);
+  if (vigiliaSyncedMenu !== menuItems) {
+    setVigiliaSyncedMenu(menuItems);
+    setOrderItems((prev) => syncVigiliaLinePrice(prev, menuItems));
+  }
 
   // Persistenza: ogni modifica al sacco viene salvata. Parte solo dopo il ripristino, altrimenti
   // il primo render (carrello ancora vuoto) sovrascriverebbe lo snapshot che sta per essere letto.
@@ -610,7 +622,11 @@ export default function CustomerKitchenMenu() {
       // La cucina puo' essere stata chiusa nel frattempo (race tra apertura pagina e submit): la
       // RPC alza 'kitchen_closed', il messaggio resta specifico invece del generico "riprova".
       // Carrello e client_request_id restano com'erano per il retry.
-      setOrderError(onlineErrorMessage(result.error, 'Ordine non inviato — riprova'));
+      // price_changed: il prezzo del Box Cotechino e' cambiato (mezzanotte); il sacco si e'
+      // gia' riallineato dall'effect sul catalogo. Nessun ordine creato, nessun addebito.
+      setOrderError(isPriceChangedError(result.error)
+        ? vigiliaPriceChangedMessage(new Date(), menuItems.find((i) => i.id === VIGILIA_ITEM_ID)?.promoBasePrice ?? menuItems.find((i) => i.id === VIGILIA_ITEM_ID)?.price)
+        : onlineErrorMessage(result.error, 'Ordine non inviato — riprova'));
       // Orario rifiutato dal server (passato o non valido): si azzera e si riporta il cliente lì.
       if (isPickupSlotError(result.error)) {
         setPickupSlot(null);
@@ -809,6 +825,14 @@ export default function CustomerKitchenMenu() {
       )}
 
       <MenuHero onDiscover={() => { selectCategoryTab('bbq'); scrollToMenuStart('smooth'); }} />
+      {/* Banner Vigilia sopra l'ancora del menu: cambiando categoria la pagina torna sotto il banner. */}
+      {!eventMode && (
+        <VigiliaPromoBanner
+          box={menuItems.find((i) => i.id === VIGILIA_ITEM_ID)}
+          kitchenOpen={kitchenOpen}
+          onOrder={() => { selectCategoryTab('special'); scrollToMenuStart('smooth'); }}
+        />
+      )}
       <div ref={menuStartRef} aria-hidden="true" />
       {eventMode && <AnniversaryBanner />}
       {exitHint && (
