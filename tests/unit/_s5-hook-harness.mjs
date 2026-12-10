@@ -74,7 +74,8 @@ export async function createHookTestServer() {
     logLevel: 'error',
     plugins: [plugin],
     ssr: { noExternal: ['react'] },
-    server: { middlewareMode: true },
+    optimizeDeps: { noDiscovery: true, include: [] },
+    server: { middlewareMode: true, hmr: false, ws: false, watch: null },
   });
 }
 
@@ -143,10 +144,14 @@ export function installFakeClock(startMs = Date.parse('2026-12-10T20:00:00.000Z'
     timers.set(id, { fn, at: nowMs + delay, ms: delay, repeat });
     return id;
   };
-  globalThis.setTimeout = (fn, ms) => add(fn, ms, false);
-  globalThis.setInterval = (fn, ms) => add(fn, ms, true);
-  globalThis.clearTimeout = (id) => { timers.delete(id); };
-  globalThis.clearInterval = (id) => { timers.delete(id); };
+  // Solo i timer creati dal codice dei moduli caricati da Vite (hook/lib in src/) sono finti: quelli di Vite,
+  // di node:test o di altre librerie (es. scansione dipendenze in background) passano al timer vero, cosi
+  // pending() descrive solo il comportamento del codice sotto test e il test non e flaky.
+  const isModuleCode = () => new Error('probe').stack.includes('runInlinedModule');
+  globalThis.setTimeout = (fn, ms, ...a) => (isModuleCode() ? add(fn, ms, false) : orig.setTimeout(fn, ms, ...a));
+  globalThis.setInterval = (fn, ms, ...a) => (isModuleCode() ? add(fn, ms, true) : orig.setInterval(fn, ms, ...a));
+  globalThis.clearTimeout = (id) => { if (!timers.delete(id)) orig.clearTimeout(id); };
+  globalThis.clearInterval = (id) => { if (!timers.delete(id)) orig.clearInterval(id); };
   Date.now = () => nowMs;
 
   return {
@@ -256,6 +261,7 @@ export function makeFakeSupabase({ session = { access_token: 'tok-abc', user: { 
     tables: {}, // nome tabella -> righe restituite dalle select
     selectError: null,
     updateError: null,
+    writeError: null, // errore per insert/upsert
     updateGate: null, // async (chain) => void : ritarda la risposta di una update
     selectGate: null, // async (chain) => void : permette di ritardare/riordinare le risposte
     queries: [], // catene delle select
@@ -296,7 +302,7 @@ export function makeFakeSupabase({ session = { access_token: 'tok-abc', user: { 
     }
     if (has('insert') || has('upsert')) {
       sb.inserts.push({ table: chain.table, ops: chain.ops });
-      return { data: null, error: null };
+      return { data: null, error: sb.writeError ?? null };
     }
     sb.queries.push(chain);
     if (sb.selectGate) await sb.selectGate(chain);
