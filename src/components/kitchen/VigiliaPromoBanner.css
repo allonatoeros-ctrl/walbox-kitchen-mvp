@@ -1,0 +1,125 @@
+/* Banner SPECIALE VIGILIA DI NATALE — borgogna + oro. Valori copiati dalla palette Natale
+   (non si importa il CSS Natale). Prefisso univoco: vpb- */
+.vpb-root {
+  --vpb-wine: #4a0e16;
+  --vpb-wine-2: #78191f;
+  --vpb-gold: #d3a53f;
+  --vpb-cream: #f3e6cb;
+  --vpb-display: 'Anton', 'Impact', 'Arial Narrow', sans-serif;
+  --vpb-text: 'Newsreader', 'Georgia', 'Times New Roman', serif;
+
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  gap: 14px;
+  margin: 12px 12px 4px;
+  padding: 14px;
+  box-sizing: border-box;
+  background: linear-gradient(135deg, var(--vpb-wine-2) 0%, var(--vpb-wine) 100%);
+  border: 2px solid var(--vpb-gold);
+  box-shadow: inset 0 0 0 4px var(--vpb-wine), inset 0 0 0 5px rgba(211, 165, 63, 0.55);
+  color: var(--vpb-cream);
+  text-align: left;
+  overflow: hidden;
+}
+
+.vpb-photo {
+  flex: 0 0 38%;
+  max-width: 150px;
+  min-width: 96px;
+  aspect-ratio: 1 / 1;
+  align-self: center;
+  object-fit: cover;
+  object-position: 50% 62%;
+  border: 2px solid var(--vpb-gold);
+  background: #1a0a0c;
+}
+
+.vpb-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.vpb-body p { margin: 0; }
+
+.vpb-kicker {
+  font-family: var(--vpb-display);
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--vpb-gold);
+}
+
+.vpb-day {
+  margin-top: 4px;
+  font-family: var(--vpb-display);
+  font-size: 15px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.vpb-name {
+  margin-top: 6px;
+  font-family: var(--vpb-display);
+  font-size: 22px;
+  line-height: 1.05;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.vpb-price {
+  margin-top: 2px;
+  font-family: var(--vpb-display);
+  font-size: 52px;
+  line-height: 1;
+  color: var(--vpb-gold);
+  text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.35);
+  font-variant-numeric: lining-nums;
+}
+
+.vpb-cta {
+  align-self: flex-start;
+  margin-top: 10px;
+  min-height: 48px;
+  padding: 0 22px;
+  border: 2px solid var(--vpb-cream);
+  border-radius: 0;
+  background: var(--vpb-gold);
+  color: #24100f;
+  font-family: var(--vpb-display);
+  font-size: 18px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.vpb-cta:disabled {
+  background: transparent;
+  color: var(--vpb-cream);
+  border-color: rgba(243, 230, 203, 0.5);
+  cursor: not-allowed;
+}
+.vpb-cta:focus-visible { outline: 3px solid var(--vpb-cream); outline-offset: 2px; }
+
+.vpb-soon {
+  margin-top: 10px !important;
+  font-family: var(--vpb-text);
+  font-style: italic;
+  font-size: 16px;
+  color: var(--vpb-cream);
+}
+
+@media (max-width: 400px) {
+  .vpb-root { gap: 10px; padding: 12px; margin: 10px 10px 4px; }
+  .vpb-photo { flex-basis: 30%; min-width: 80px; }
+  .vpb-name { font-size: 19px; }
+  .vpb-price { font-size: 44px; }
+}
+
+@media (min-width: 900px) {
+  .vpb-root { max-width: min(720px, calc(100% - 32px)); margin: 16px auto 8px; padding: 18px; gap: 22px; }
+  .vpb-price { font-size: 64px; }
+  .vpb-name { font-size: 28px; }
+}

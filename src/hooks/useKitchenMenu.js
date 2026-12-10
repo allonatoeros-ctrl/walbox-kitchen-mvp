@@ -1,6 +1,7 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { kitchenMenuItems } from '../data/kitchenMockData';
 import { supabase } from '../lib/supabaseClient';
+import { vigiliaPromoState, applyVigiliaPromoPrice } from '../lib/kitchenVigiliaPromo';
 
 const LS_KEY = 'walbox_kitchen_menu_availability';
 
@@ -41,7 +42,21 @@ async function supabaseUpsertMenuAvailability(itemId, available) {
 }
 
 export function useKitchenMenu() {
-  const [menuItems, setMenuItems] = useState(loadMenu);
+  const [baseItems, setMenuItems] = useState(loadMenu);
+
+  // Promo VIGILIA: punto unico del prezzo per cliente E cassa (entrambi leggono da qui).
+  // Lo stato (teaser/live/ended) si ricalcola ogni 60 s e al ritorno in primo piano, cosi' una
+  // pagina aperta a cavallo di mezzanotte (Roma) si riallinea da sola al prezzo del server.
+  const [promoState, setPromoState] = useState(() => vigiliaPromoState());
+  useEffect(() => {
+    const tick = () => setPromoState(vigiliaPromoState());
+    const onVisibility = () => { if (document.visibilityState === 'visible') tick(); };
+    const id = setInterval(tick, 60_000);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => { clearInterval(id); document.removeEventListener('visibilitychange', onVisibility); };
+  }, []);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const menuItems = useMemo(() => applyVigiliaPromoPrice(baseItems), [baseItems, promoState]);
 
   useEffect(() => {
     const refresh = () => setMenuItems(loadMenu());
@@ -84,7 +99,7 @@ export function useKitchenMenu() {
   }, []);
 
   const toggleAvailability = (itemId) => {
-    const current = menuItems.find((item) => item.id === itemId);
+    const current = baseItems.find((item) => item.id === itemId);
     const newAvailable = current ? !current.available : true;
     setMenuItems((prev) => {
       const next = prev.map((item) =>

@@ -1,6 +1,7 @@
 import { useState, useMemo, useEffect } from 'react';
 import { useKitchenOrders } from '../hooks/useKitchenOrders';
 import { useKitchenMenu } from '../hooks/useKitchenMenu';
+import { syncVigiliaLinePrice } from '../lib/kitchenVigiliaPromo';
 import { isEveningServiceActive, buildIncludedBeersNote } from '../lib/kitchenServiceRules';
 import { falloPesanteBeerOptions } from '../lib/kitchenAllergens';
 import { isEventModeActive, filterEventMenuItems } from '../lib/kitchenEventMode';
@@ -183,6 +184,15 @@ function CounterAssistedOrderView() {
 
   // H4: bibite ammesse al posto della birra (stessa lista del menu cliente, acqua esclusa).
   const falloDrinkOptions = useMemo(() => falloPesanteDrinkOptions(menuItems), [menuItems]);
+
+  // Promo VIGILIA: il prezzo di item-067 nel carrello segue il catalogo (6 il 24, 8 altrimenti):
+  // il server rifiuta con `price_changed` un prezzo di riga diverso. Tocca solo item-067.
+  // Aggiornamento durante il render (pattern React "stato dal cambio di prop"), senza effect.
+  const [vigiliaSyncedMenu, setVigiliaSyncedMenu] = useState(menuItems);
+  if (vigiliaSyncedMenu !== menuItems) {
+    setVigiliaSyncedMenu(menuItems);
+    setCart((prev) => syncVigiliaLinePrice(prev, menuItems));
+  }
 
   const total = cart.reduce((sum, l) => sum + l.price * l.qty, 0);
   const itemCount = cart.reduce((sum, l) => sum + l.qty, 0);
