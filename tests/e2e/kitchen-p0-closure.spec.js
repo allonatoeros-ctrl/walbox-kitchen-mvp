@@ -9,11 +9,12 @@
 // Stesso harness della suite Solo Service: ordini seminati su localStorage (chiave staff), guard
 // bypassato da playwright.config.js. Nessun Supabase reale richiesto.
 import { test, expect } from '@playwright/test';
+import { gotoSeedOrigin } from './helpers/navigation.js';
 
 const LS_ORDERS = 'walbox_kitchen_orders_demo';
 
 async function seed(page, orders) {
-  await page.goto('/');
+  await gotoSeedOrigin(page);
   await page.evaluate(() => localStorage.clear());
   await page.evaluate(
     ({ key, data }) => localStorage.setItem(key, JSON.stringify(data)),

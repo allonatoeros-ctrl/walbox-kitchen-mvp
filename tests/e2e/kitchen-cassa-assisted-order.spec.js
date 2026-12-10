@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { gotoSeedOrigin } from './helpers/navigation.js';
 import { kitchenMenuItems } from '../../src/data/kitchenMockData.js';
 
 // MODALITÀ CASSA — ordine assistito staff (/kitchen/cassa).
@@ -130,7 +131,7 @@ async function addTwoDifferentItems(page) {
 }
 
 test.beforeEach(async ({ page }) => {
-  await page.goto('/');
+  await gotoSeedOrigin(page);
   await page.evaluate(() => localStorage.clear());
 });
 

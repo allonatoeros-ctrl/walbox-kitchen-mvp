@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { gotoSeedOrigin } from './helpers/navigation.js';
 
 // Storage STAFF/CASSA: cache della lista ordini del locale. Usata solo dagli scenari staff
 // (/kitchen/staff, /kitchen/solo); nessuna pagina cliente la legge piu'.
@@ -76,11 +77,16 @@ async function openCategoryList(page, categoryName) {
 // Gli 8 panini V2 hanno `price: null` (PREZZO IN ARRIVO, CTA disabilitata): l'unica
 // categoria con prodotti ordinabili è PESI MASSIMI.
 // H7 fase 3: la CTA della hero si chiama "SCOPRI I PESI MASSIMI": la linguetta si cerca col nome esatto.
+function firstOrderableAddButton(page) {
+  return page.locator('.pm-list [data-testid="pmx-solo-cta"]:not([disabled])').first();
+}
+
 async function addFirstOrderableItem(page) {
   await page.getByRole('button', { name: /^PESI MASSIMI$/i }).click();
-  // Restyling hero: le schede sono sempre aperte; con SOLO PANINO (default) la CTA e' il "+" giallo
-  // della scheda compatta (aria-label "Aggiungi <nome>").
-  await page.locator('.pm-list .pc-cta:not(.pmx-menu-cta)').first().click();
+  // Dal 2026-10-31 (9ad2b8d, PesiMassimiSection.jsx) ogni scheda ha la barra "AGGIUNGI <PANINO|BOX> · prezzo"
+  // (data-testid pmx-solo-cta) al posto del "+" giallo, che esiste solo con `hideCombo` (/kitchen/promo).
+  // Si prende la prima abilitata (non ESAURITO / PREZZO IN ARRIVO).
+  await firstOrderableAddButton(page).click();
 }
 
 // Il Sacco Pulito (2026-09-13): unica scelta obbligatoria nel drawer prima che "Invia ordine"
@@ -232,7 +238,7 @@ async function mockOnlinePayment(page, { orderId, reconcileOutcome = 'confirmed'
 }
 
 test.beforeEach(async ({ page }) => {
-  await page.goto('/');
+  await gotoSeedOrigin(page);
   await page.evaluate(() => localStorage.clear());
 });
 
@@ -606,8 +612,8 @@ for (const viewport of TOUCH_TARGET_VIEWPORTS) {
     await openFullMenu(page);
     await page.getByRole('button', { name: /^PESI MASSIMI$/i }).click();
 
-    // "+" della scheda compatta: tondo almeno 40x40
-    const addBtn = page.locator('.pm-list .pc-cta:not(.pmx-menu-cta)').first();
+    // Barra AGGIUNGI della scheda (ex "+" giallo, vedi addFirstOrderableItem): almeno 40x40
+    const addBtn = firstOrderableAddButton(page);
     const loVoglioBox = await addBtn.boundingBox();
     expect(loVoglioBox.height).toBeGreaterThanOrEqual(40);
     expect(loVoglioBox.width).toBeGreaterThanOrEqual(40);
@@ -788,7 +794,7 @@ test('7. Bancone confirma pagamento → status received', async ({ page }) => {
   );
   await seedOrders(page, [makeQAOrder({ status: 'pending_counter_payment' })]);
   await page.goto('/kitchen/staff');
-  await page.waitForURL('**/kitchen/solo');
+  await expect(page).toHaveURL(/\/kitchen\/solo/);
 
   await page.locator('.kss-qcard[data-order="W99"]').click();
   await expect(page.getByTestId('focus-code')).toHaveText('W99');
@@ -806,7 +812,7 @@ test('7. Bancone confirma pagamento → status received', async ({ page }) => {
 test('8. Cucina prende in carico → status preparing', async ({ page }) => {
   await seedOrders(page, [makeQAOrder({ status: 'received' })]);
   await page.goto('/kitchen/staff');
-  await page.waitForURL('**/kitchen/solo');
+  await expect(page).toHaveURL(/\/kitchen\/solo/);
 
   await expect(page.getByTestId('focus-code')).toHaveText('W99');
   await expect(page.getByTestId('next-action')).toContainText('INIZIA');
@@ -820,7 +826,7 @@ test('8. Cucina prende in carico → status preparing', async ({ page }) => {
 test('9. Cucina marca pronto → status ready + KPI pronti', async ({ page }) => {
   await seedOrders(page, [makeQAOrder({ status: 'preparing' })]);
   await page.goto('/kitchen/staff');
-  await page.waitForURL('**/kitchen/solo');
+  await expect(page).toHaveURL(/\/kitchen\/solo/);
 
   await expect(page.getByTestId('next-action')).toContainText('PRONTO');
   await page.getByTestId('next-action').click();
@@ -833,7 +839,7 @@ test('9. Cucina marca pronto → status ready + KPI pronti', async ({ page }) =>
 test('10. Bancone marca ritirato → status delivered', async ({ page }) => {
   await seedOrders(page, [makeQAOrder({ status: 'ready' })]);
   await page.goto('/kitchen/staff');
-  await page.waitForURL('**/kitchen/solo');
+  await expect(page).toHaveURL(/\/kitchen\/solo/);
 
   await expect(page.getByTestId('focus-code')).toHaveText('W99');
   await expect(page.getByTestId('next-action')).toContainText('RITIRATO');
@@ -848,7 +854,7 @@ test('10. Bancone marca ritirato → status delivered', async ({ page }) => {
 test('11. Storico mostra ordine delivered con metriche', async ({ page }) => {
   await seedOrders(page, [makeQAOrder({ status: 'delivered', total: 4.0 })]);
   await page.goto('/kitchen/staff');
-  await page.waitForURL('**/kitchen/solo');
+  await expect(page).toHaveURL(/\/kitchen\/solo/);
 
   // Overlay STORICO: stesso StoricoView.jsx invariato, riusato identico da Team dashboard.
   await page.getByRole('button', { name: /STORICO/i }).click();
@@ -863,7 +869,7 @@ test('11. Storico mostra ordine delivered con metriche', async ({ page }) => {
 
 test('12. Menu toggle disponibile ↔ esaurito', async ({ page }) => {
   await page.goto('/kitchen/staff');
-  await page.waitForURL('**/kitchen/solo');
+  await expect(page).toHaveURL(/\/kitchen\/solo/);
   // Overlay MENU: stesso MenuView.jsx invariato, riusato identico da Team dashboard.
   await page.getByRole('button', { name: /^MENU$/ }).click();
 
@@ -887,7 +893,7 @@ test('12. Menu toggle disponibile ↔ esaurito', async ({ page }) => {
 test('13. Nota interna staff su ordine bancone', async ({ page }) => {
   await seedOrders(page, [makeQAOrder({ status: 'pending_counter_payment' })]);
   await page.goto('/kitchen/staff');
-  await page.waitForURL('**/kitchen/solo');
+  await expect(page).toHaveURL(/\/kitchen\/solo/);
 
   // Solo Service non ha il modale con input + OK di CounterOrdersView: usa window.prompt
   // (askStaffNote, KitchenSoloService.jsx:361-365). Stessa capacita', meccanismo diverso.
@@ -906,7 +912,7 @@ test('14. Annulla ordine con motivo preset', async ({ page }) => {
   await mockCancelOrderRpc(page);
   await seedOrders(page, [makeQAOrder({ status: 'pending_counter_payment' })]);
   await page.goto('/kitchen/staff');
-  await page.waitForURL('**/kitchen/solo');
+  await expect(page).toHaveURL(/\/kitchen\/solo/);
 
   // Solo Service non ha il modale MOTIVO ANNULLAMENTO (Fuori stock / Altro): usa window.prompt
   // con default 'Fuori stock' (askCancel, KitchenSoloService.jsx:354-359). dialog.accept() senza
@@ -934,7 +940,7 @@ test('15. Annulla con motivo personalizzato', async ({ page }) => {
   await mockCancelOrderRpc(page);
   await seedOrders(page, [makeQAOrder({ status: 'pending_counter_payment' })]);
   await page.goto('/kitchen/staff');
-  await page.waitForURL('**/kitchen/solo');
+  await expect(page).toHaveURL(/\/kitchen\/solo/);
 
   await page.locator('.kss-qcard[data-order="W99"]').click();
   page.once('dialog', (dialog) => dialog.accept('Cliente ha cambiato idea'));
@@ -967,7 +973,7 @@ test('16. Alert overlay mostra ordine urgente e allergeni attivi', async ({ page
   });
   await seedOrders(page, [urgentOrder]);
   await page.goto('/kitchen/staff');
-  await page.waitForURL('**/kitchen/solo');
+  await expect(page).toHaveURL(/\/kitchen\/solo/);
 
   // Overlay ALERT: stesso AlertView.jsx invariato, riusato identico da Team dashboard.
   await page.getByRole('button', { name: /ALERT/i }).click();
@@ -989,7 +995,7 @@ test('17. Alert critico dopo 15 minuti', async ({ page }) => {
   });
   await seedOrders(page, [criticalOrder]);
   await page.goto('/kitchen/staff');
-  await page.waitForURL('**/kitchen/solo');
+  await expect(page).toHaveURL(/\/kitchen\/solo/);
 
   await page.getByRole('button', { name: /ALERT/i }).click();
   await expect(page.getByText(/🔴 CRITICO/)).toBeVisible();
@@ -1541,7 +1547,7 @@ test('25. P0 privacy: browser pulito su /kitchen/status non mostra nessun ordine
 test('26. P0 privacy: il dispositivo di un altro cliente non vede il mio ordine, nemmeno col link diretto', async ({ page, browser }) => {
   // Cliente A: ordine creato dal flusso reale, quindi registrato come proprio di questo device.
   await mockCreateOrderRpc(page, { fulfillmentType: 'eat_here', orderId: 'order-cliente-a', orderCode: 'A07' });
-  await page.goto('/');
+  await gotoSeedOrigin(page);
   await page.evaluate(() =>
     localStorage.setItem('walboxCustomerSession', JSON.stringify({ table: '12', nickname: 'Alice' }))
   );
@@ -1565,7 +1571,7 @@ test('26. P0 privacy: il dispositivo di un altro cliente non vede il mio ordine,
   const pageB = await contextB.newPage();
   try {
     await mockVenueOrdersSelect(pageB);
-    await pageB.goto('/');
+    await gotoSeedOrigin(pageB);
     // Il device di B riceve l'ordine di A da ENTRAMBE le strade possibili: la cache della lista
     // ordini del locale (quella che una sessione staff/cassa lascerebbe sul device) e lo storage
     // cliente. Nessuna delle due e' una prova di proprieta'.
@@ -1613,7 +1619,7 @@ test('27. P0 privacy: dopo il reload il cliente ritrova il PROPRIO ordine, non l
 
 test('29. Privacy client-side: la cache ordini di staff/cassa non contamina il cliente sullo stesso device', async ({ page }) => {
   await mockVenueOrdersSelect(page);
-  await page.goto('/');
+  await gotoSeedOrigin(page);
 
   // Stato lasciato da una sessione staff/cassa sul tablet condiviso: la cache contiene la lista
   // ordini DEL LOCALE (nickname, piatti, totali, note di clienti qualunque).
@@ -1656,7 +1662,7 @@ test('29. Privacy client-side: la cache ordini di staff/cassa non contamina il c
 
 test('28. P0 privacy: la lista ordini attivi impilata mostra solo gli ordini di questo dispositivo', async ({ page }) => {
   await mockVenueOrdersSelect(page);
-  await page.goto('/');
+  await gotoSeedOrigin(page);
   await seedMyOrders(page, [
     // Stesso nickname del cliente: col vecchio raggruppamento per nickname sarebbe finito
     // nella lista come se fosse suo.
@@ -1690,7 +1696,7 @@ test('28. P0 privacy: la lista ordini attivi impilata mostra solo gli ordini di 
 
 test('30. AC4 fix: ordine cancelled con payment_status ancora pending_counter_payment — niente bivio, nessun ordine attivo', async ({ page }) => {
   await mockVenueOrdersSelect(page);
-  await page.goto('/');
+  await gotoSeedOrigin(page);
   await seedMyOrders(page, [
     makeOtherCustomerOrder({
       id: 'order-cancelled-solo', orderCode: 'C01', nickname: 'Eros',
@@ -1712,7 +1718,7 @@ test('30. AC4 fix: ordine cancelled con payment_status ancora pending_counter_pa
 
 test('31. AC4 fix: ordine cancelled con payment_status pending — resta visibile solo l\'altro ordine proprio ancora attivo', async ({ page }) => {
   await mockVenueOrdersSelect(page);
-  await page.goto('/');
+  await gotoSeedOrigin(page);
   await seedMyOrders(page, [
     makeOtherCustomerOrder({
       id: 'order-cancelled-multi', orderCode: 'C02', nickname: 'Eros',
@@ -1774,8 +1780,7 @@ async function seedSupabaseSession(page) {
   // `sb-<primo segmento dell'host di VITE_SUPABASE_URL>-auth-token` (es. `sb-127-auth-token` con
   // l'URL locale degli E2E). Seedarla qui evita di dover davvero autenticare il browser per
   // esercitare `supabase.auth.getSession()`.
-  // `/` fa redirect a /kitchen: si aspetta la pagina finale, altrimenti l'evaluate può cadere a
-  // metà navigazione ("Execution context was destroyed").
+  // Si aspetta una pagina /kitchen stabile (i test chiamano prima gotoSeedOrigin, senza redirect).
   await page.waitForURL(/\/kitchen/);
   await page.evaluate(({ s, key }) => {
     localStorage.setItem(key, JSON.stringify(s));
@@ -1821,7 +1826,7 @@ async function mockReconcile(page, outcome = 'pending') {
 
 test('32. AC7: tutti gli ordini attivi sono visibili contemporaneamente, impilati, senza cap a 5', async ({ page }) => {
   await mockVenueOrdersSelect(page);
-  await page.goto('/');
+  await gotoSeedOrigin(page);
   const statuses = ['pending_counter_payment', 'received', 'preparing', 'ready', 'received', 'preparing'];
   const ids = statuses.map((_, i) => `order-stack-${i}`);
   await seedMyOrders(page, statuses.map((status, i) => makeOtherCustomerOrder({
@@ -1845,7 +1850,7 @@ test('32. AC7: tutti gli ordini attivi sono visibili contemporaneamente, impilat
 
 test('33. AC7: due ordini attivi hanno stati indipendenti, ciascuno col proprio codice grande', async ({ page }) => {
   await mockVenueOrdersSelect(page);
-  await page.goto('/');
+  await gotoSeedOrigin(page);
   await seedMyOrders(page, [
     makeOtherCustomerOrder({ id: 'order-ready', orderCode: 'R01', nickname: 'Eros', status: 'ready', paymentStatus: 'paid', createdAt: minutesAgoIso(5) }),
     makeOtherCustomerOrder({ id: 'order-prep', orderCode: 'P01', nickname: 'Eros', status: 'preparing', paymentStatus: 'paid', createdAt: minutesAgoIso(2) }),
@@ -1864,7 +1869,7 @@ test('33. AC7: due ordini attivi hanno stati indipendenti, ciascuno col proprio 
 
 test('34. AC7: cancelled e delivered non compaiono mai nella lista attiva anche con altri ordini presenti', async ({ page }) => {
   await mockVenueOrdersSelect(page);
-  await page.goto('/');
+  await gotoSeedOrigin(page);
   await seedMyOrders(page, [
     makeOtherCustomerOrder({ id: 'order-delivered', orderCode: 'D01', nickname: 'Eros', status: 'delivered', paymentStatus: 'paid', createdAt: minutesAgoIso(30) }),
     makeOtherCustomerOrder({ id: 'order-cancelled', orderCode: 'X01', nickname: 'Eros', status: 'cancelled', paymentStatus: 'pending_counter_payment', createdAt: minutesAgoIso(20) }),
@@ -1882,7 +1887,7 @@ test('34. AC7: cancelled e delivered non compaiono mai nella lista attiva anche 
 
 test('35. AC7: due ordini in attesa di pagamento hanno bivio e CTA indipendenti, nessuna collisione di stato', async ({ page }) => {
   await mockVenueOrdersSelect(page);
-  await page.goto('/');
+  await gotoSeedOrigin(page);
   await seedMyOrders(page, [
     makeOtherCustomerOrder({ id: 'order-pay-a', orderCode: 'PA1', nickname: 'Eros', status: 'pending_counter_payment', paymentStatus: 'pending_counter_payment', createdAt: minutesAgoIso(2) }),
     makeOtherCustomerOrder({ id: 'order-pay-b', orderCode: 'PB1', nickname: 'Eros', status: 'pending_counter_payment', paymentStatus: 'pending_counter_payment', createdAt: minutesAgoIso(1) }),
@@ -1905,7 +1910,7 @@ test('35. AC7: due ordini in attesa di pagamento hanno bivio e CTA indipendenti,
 });
 
 test('36. AC7: al ritorno da SumUp solo l\'ordine corrispondente a ?orderId= esegue reconciliation', async ({ page }) => {
-  await page.goto('/');
+  await gotoSeedOrigin(page);
   await seedSupabaseSession(page);
   const reconcileCalls = await mockReconcile(page, 'pending');
   const seeded = [
@@ -2004,7 +2009,7 @@ test('37c. Nome: solo il campo (niente dado, chip o saluto); il nome scritto par
 
 test('38. Pagina pagamento non mostra jukebox, timeline di stato o lista ordini', async ({ page }) => {
   await mockVenueOrdersSelect(page);
-  await page.goto('/');
+  await gotoSeedOrigin(page);
   await seedMyOrders(page, [
     makeOtherCustomerOrder({ id: 'order-pay-clean', orderCode: 'CL1', nickname: 'Eros', status: 'pending_counter_payment', paymentStatus: 'pending_counter_payment' }),
   ]);
@@ -2025,7 +2030,7 @@ test('38. Pagina pagamento non mostra jukebox, timeline di stato o lista ordini'
 
 test('39. CASSA: mostra codice + istruzione, poi accesso allo status', async ({ page }) => {
   await mockVenueOrdersSelect(page);
-  await page.goto('/');
+  await gotoSeedOrigin(page);
   await seedMyOrders(page, [
     makeOtherCustomerOrder({ id: 'order-pay-cash', orderCode: 'CA1', nickname: 'Eros', status: 'pending_counter_payment', paymentStatus: 'pending_counter_payment' }),
   ]);
@@ -2046,7 +2051,7 @@ test('39. CASSA: mostra codice + istruzione, poi accesso allo status', async ({ 
 
 test('40. ONLINE: SumUp → reconcile → atterra sullo status con esito confermato', async ({ page }) => {
   await mockAnonymousSession(page);
-  await page.goto('/');
+  await gotoSeedOrigin(page);
   const seeded = [
     makeOtherCustomerOrder({ id: 'order-pay-online', orderCode: 'ON1', nickname: 'Eros', status: 'pending_counter_payment', paymentStatus: 'pending_counter_payment' }),
   ];
@@ -2084,7 +2089,7 @@ test('40. ONLINE: SumUp → reconcile → atterra sullo status con esito conferm
 
 test('41. /kitchen/status con più ordini resta compatto (codici in alto, dettaglio chiuso, CTA e fork indipendenti)', async ({ page }) => {
   await mockVenueOrdersSelect(page);
-  await page.goto('/');
+  await gotoSeedOrigin(page);
   await seedMyOrders(page, [
     makeOtherCustomerOrder({ id: 'order-multi-pay', orderCode: 'MC1', nickname: 'Eros', status: 'pending_counter_payment', paymentStatus: 'pending_counter_payment', createdAt: minutesAgoIso(2) }),
     makeOtherCustomerOrder({ id: 'order-multi-prep', orderCode: 'MC2', nickname: 'Eros', status: 'preparing', paymentStatus: 'paid', createdAt: minutesAgoIso(1) }),
@@ -2125,7 +2130,7 @@ test('41. /kitchen/status con più ordini resta compatto (codici in alto, dettag
 
 test('42. BUG A: online_payment_disabled=true — niente bivio, niente CTA online, solo messaggio + codice banco', async ({ page }) => {
   await mockVenueOrdersSelect(page);
-  await page.goto('/');
+  await gotoSeedOrigin(page);
   await seedMyOrders(page, [
     makeOtherCustomerOrder({
       id: 'order-online-disabled', orderCode: 'OD1', nickname: 'Eros',
@@ -2152,7 +2157,7 @@ test('42. BUG A: online_payment_disabled=true — niente bivio, niente CTA onlin
 
 test('43. BUG A: online_payment_disabled=true sopravvive a una scelta ONLINE già salvata in localStorage sullo stesso device', async ({ page }) => {
   await mockVenueOrdersSelect(page);
-  await page.goto('/');
+  await gotoSeedOrigin(page);
   await seedMyOrders(page, [
     makeOtherCustomerOrder({
       id: 'order-online-disabled-2', orderCode: 'OD2', nickname: 'Eros',
@@ -2175,7 +2180,7 @@ test('43. BUG A: online_payment_disabled=true sopravvive a una scelta ONLINE gi�
 
 test('44. Regressione: ordine normale (online_payment_disabled assente/false) — bivio e CTA online invariati', async ({ page }) => {
   await mockVenueOrdersSelect(page);
-  await page.goto('/');
+  await gotoSeedOrigin(page);
   await seedMyOrders(page, [
     makeOtherCustomerOrder({
       id: 'order-normal-pay', orderCode: 'NP1', nickname: 'Eros',
@@ -2283,7 +2288,7 @@ test('48. S5 ONLINE -> PAGA AL BANCO: POST con Bearer e order_id, poi "Fatto" + 
 });
 
 test('49. S5 PAGA AL BANCO: ogni 409 mostra il suo messaggio e il bottone si riabilita', async ({ page }) => {
-  await page.goto('/');
+  await gotoSeedOrigin(page);
   await seedSupabaseSession(page);
   const seeded = [
     makeOtherCustomerOrder({ id: 'order-pop-409', orderCode: 'K01', nickname: 'Eros', status: 'pending_online_payment', paymentStatus: null, createdAt: minutesAgoIso(1) }),
@@ -2315,7 +2320,7 @@ test('49. S5 PAGA AL BANCO: ogni 409 mostra il suo messaggio e il bottone si ria
 
 test('50. S5 scadenza -> PA: testo esatto, RIFAI L\'ORDINE rimette i piatti nel sacco, CHIUDI nasconde solo su questo device', async ({ page }) => {
   await mockVenueOrdersSelect(page);
-  await page.goto('/');
+  await gotoSeedOrigin(page);
   await seedMyOrders(page, [
     makeOtherCustomerOrder({
       id: 'order-pa-1', orderCode: 'X01', nickname: 'Eros', status: 'payment_abandoned', paymentStatus: null,
@@ -2358,7 +2363,7 @@ test('50. S5 scadenza -> PA: testo esatto, RIFAI L\'ORDINE rimette i piatti nel 
 
 test('51. S5 finestre POP: active con timer + RIPROVA, retry_closed solo PAGA AL BANCO, closing "stiamo chiudendo" + PAGA AL BANCO', async ({ page }) => {
   await mockVenueOrdersSelect(page);
-  await page.goto('/');
+  await gotoSeedOrigin(page);
   await seedMyOrders(page, [
     makeOtherCustomerOrder({ id: 'pop-active', orderCode: 'W01', nickname: 'Eros', status: 'pending_online_payment', paymentStatus: null, createdAt: minutesAgoIso(1) }),
     makeOtherCustomerOrder({ id: 'pop-retry-closed', orderCode: 'W02', nickname: 'Eros', status: 'pending_online_payment', paymentStatus: null, createdAt: new Date(Date.now() - 285000).toISOString() }),
@@ -2392,7 +2397,7 @@ test('51. S5 finestre POP: active con timer + RIPROVA, retry_closed solo PAGA AL
 });
 
 test('52. S5 ritorno da SumUp dopo la scadenza: reconcile failed -> testo corretto, niente RIPROVA se retry_closed', async ({ page }) => {
-  await page.goto('/');
+  await gotoSeedOrigin(page);
   await seedSupabaseSession(page);
   await mockReconcile(page, 'failed');
   const seeded = [
@@ -2501,7 +2506,7 @@ test('57. S5 online senza promo: attempt_start con il totale pieno, nessun redee
 
 test('59. S5 attempt_start rifiuta (online_payment_expired / order_payment_abandoned): messaggio corretto, ordine invariato', async ({ page }) => {
   await mockAnonymousSession(page);
-  await page.goto('/');
+  await gotoSeedOrigin(page);
   await seedSupabaseSession(page);
   const seeded = [
     makeOtherCustomerOrder({ id: 'pop-rej', orderCode: 'J01', nickname: 'Eros', status: 'pending_online_payment', paymentStatus: null, createdAt: minutesAgoIso(1) }),

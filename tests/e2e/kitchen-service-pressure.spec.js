@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { gotoSeedOrigin } from './helpers/navigation.js';
 
 const LS_ORDERS = 'walbox_kitchen_orders_demo';
 const LS_MENU = 'walbox_kitchen_menu_availability';
@@ -126,7 +127,7 @@ function generateDemoNightOrders() {
 test.beforeEach(async ({ page }) => {
   // Clear localStorage and seed a clean “Walbox Demo Night”
   await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto('/');
+  await gotoSeedOrigin(page);
   await page.evaluate(() => localStorage.clear());
 
   const orders = generateDemoNightOrders();
@@ -152,7 +153,7 @@ test.beforeEach(async ({ page }) => {
 test.describe('Kitchen Service Pressure Test', () => {
   test('1. loads a clean Walbox Demo Night', async ({ page }) => {
     await page.goto('/kitchen/staff');
-    await page.waitForURL('**/kitchen/solo');
+    await expect(page).toHaveURL(/\/kitchen\/solo/);
 
     await expect(page.getByText('SOLO SERVICE MODE')).toBeVisible();
 
@@ -181,7 +182,7 @@ test.describe('Kitchen Service Pressure Test', () => {
     });
 
     await page.goto('/kitchen/staff');
-    await page.waitForURL('**/kitchen/solo');
+    await expect(page).toHaveURL(/\/kitchen\/solo/);
 
     // Incasso in contanti (Alice/D01): il bottone principale next-action resta CONTANTI di
     // default (vedi anche 2c per il percorso CARTA/POS) — porta l'ordine in focus e conferma.
@@ -218,7 +219,7 @@ test.describe('Kitchen Service Pressure Test', () => {
     });
 
     await page.goto('/kitchen/staff');
-    await page.waitForURL('**/kitchen/solo');
+    await expect(page).toHaveURL(/\/kitchen\/solo/);
 
     // Bob/D02: il bottone CONTANTI principale resta disponibile (invariato), CARTA/POS è
     // un'azione distinta che richiede conferma esplicita prima di chiamare la RPC.
@@ -245,7 +246,7 @@ test.describe('Kitchen Service Pressure Test', () => {
     });
 
     await page.goto('/kitchen/staff');
-    await page.waitForURL('**/kitchen/solo');
+    await expect(page).toHaveURL(/\/kitchen\/solo/);
 
     await page.locator('.kss-qcard[data-order="D02"]').click();
     await expect(page.getByTestId('focus-code')).toHaveText('D02');
@@ -260,7 +261,7 @@ test.describe('Kitchen Service Pressure Test', () => {
 
   test('2b. cancels a pending counter order with a preset reason', async ({ page }) => {
     await page.goto('/kitchen/staff');
-    await page.waitForURL('**/kitchen/solo');
+    await expect(page).toHaveURL(/\/kitchen\/solo/);
 
     // Solo Service non ha il modale MOTIVO ANNULLAMENTO (Fuori stock / Altro) di CounterOrdersView:
     // usa window.prompt con default 'Fuori stock' (src/pages/KitchenSoloService.jsx:354-359,
@@ -293,7 +294,7 @@ test.describe('Kitchen Service Pressure Test', () => {
 
   test('3. handles kitchen production flow', async ({ page }) => {
     await page.goto('/kitchen/staff');
-    await page.waitForURL('**/kitchen/solo');
+    await expect(page).toHaveURL(/\/kitchen\/solo/);
 
     // Start one paid/new order (Charlie/D03).
     await page.locator('.kss-qcard[data-order="D03"]').click();
@@ -320,7 +321,7 @@ test.describe('Kitchen Service Pressure Test', () => {
 
   test('4. keeps menu, history and alerts useful', async ({ page }) => {
     await page.goto('/kitchen/staff');
-    await page.waitForURL('**/kitchen/solo');
+    await expect(page).toHaveURL(/\/kitchen\/solo/);
 
     // Open MENU and toggle one product availability (overlay, stesso MenuView.jsx di Team).
     await page.getByRole('button', { name: /^MENU$/ }).click();
@@ -371,7 +372,7 @@ test.describe('Kitchen Service Pressure Test', () => {
     await page.route('**/auth/v1/logout*', (route) => route.fulfill({ status: 204, body: '' }));
 
     await page.goto('/kitchen/staff');
-    await page.waitForURL('**/kitchen/solo');
+    await expect(page).toHaveURL(/\/kitchen\/solo/);
 
     await expect(page.locator('.kss-header').getByRole('button', { name: /LOGOUT/i })).toHaveCount(0);
 

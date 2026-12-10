@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { gotoSeedOrigin } from './helpers/navigation.js';
 
 const LS_ORDERS = 'walbox_kitchen_orders_demo';
 
@@ -39,7 +40,7 @@ function seedOrders() {
 }
 
 test.beforeEach(async ({ page }) => {
-  await page.goto('/');
+  await gotoSeedOrigin(page);
   await page.evaluate(() => localStorage.clear());
   await page.evaluate(
     ({ key, data }) => localStorage.setItem(key, JSON.stringify(data)),
