@@ -256,6 +256,7 @@ export function makeFakeSupabase({ session = { access_token: 'tok-abc', user: { 
     tables: {}, // nome tabella -> righe restituite dalle select
     selectError: null,
     updateError: null,
+    updateGate: null, // async (chain) => void : ritarda la risposta di una update
     selectGate: null, // async (chain) => void : permette di ritardare/riordinare le risposte
     queries: [], // catene delle select
     updates: [], // { table, patch, ops }
@@ -289,6 +290,7 @@ export function makeFakeSupabase({ session = { access_token: 'tok-abc', user: { 
   sb.respond = async (chain) => {
     const has = (name) => chain.ops.find((o) => o[0] === name);
     if (has('update')) {
+      if (sb.updateGate) await sb.updateGate(chain);
       sb.updates.push({ table: chain.table, patch: has('update')[1], ops: chain.ops });
       return { data: null, error: sb.updateError };
     }
