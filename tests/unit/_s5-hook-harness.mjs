@@ -147,7 +147,12 @@ export function installFakeClock(startMs = Date.parse('2026-12-10T20:00:00.000Z'
   // Solo i timer creati dal codice dei moduli caricati da Vite (hook/lib in src/) sono finti: quelli di Vite,
   // di node:test o di altre librerie (es. scansione dipendenze in background) passano al timer vero, cosi
   // pending() descrive solo il comportamento del codice sotto test e il test non e flaky.
-  const isModuleCode = () => new Error('probe').stack.includes('runInlinedModule');
+  // Il frame del modulo appare come "eval at runInlinedModule" oppure, se Vite riesce ad applicare le source map
+  // (percorso senza spazi, come in CI), con il percorso originale del file in src/: valgono entrambi.
+  const isModuleCode = () => {
+    const s = new Error('probe').stack;
+    return s.includes('runInlinedModule') || /\/src\/[^\s)]*\.jsx?:\d+:\d+/.test(s);
+  };
   globalThis.setTimeout = (fn, ms, ...a) => (isModuleCode() ? add(fn, ms, false) : orig.setTimeout(fn, ms, ...a));
   globalThis.setInterval = (fn, ms, ...a) => (isModuleCode() ? add(fn, ms, true) : orig.setInterval(fn, ms, ...a));
   globalThis.clearTimeout = (id) => { if (!timers.delete(id)) orig.clearTimeout(id); };
