@@ -42,7 +42,9 @@ export function rememberOwnedOrderId(id) {
   try {
     const next = [id, ...getOwnedOrderIds().filter((x) => x !== id)].slice(0, OWNED_IDS_MAX);
     localStorage.setItem(LS_OWNED_IDS_KEY, JSON.stringify(next));
-  } catch { }
+  } catch {
+    // localStorage non disponibile (privacy mode/quota piena): best-effort, si ignora (cache locale degli id ordine propri; la visibilita' vera e' governata dalla RLS lato server)
+  }
 }
 
 function storageKeyFor(scope) {
@@ -63,7 +65,9 @@ function readOrdersFromKey(key) {
 function writeOrdersToKey(key, orders) {
   try {
     localStorage.setItem(key, JSON.stringify(orders));
-  } catch { }
+  } catch {
+    // localStorage non disponibile (privacy mode/quota piena): best-effort, si ignora (cache locale ordini; la fonte di verita' e' Supabase)
+  }
 }
 
 function onlyOwned(orders) {
@@ -85,7 +89,7 @@ function adoptAndClearVenueCacheForCustomer() {
     mine.forEach((o) => { if (!byId.has(o.id)) byId.set(o.id, o); });
     writeOrdersToKey(LS_CUSTOMER_KEY, [...byId.values()]);
   }
-  try { localStorage.removeItem(LS_VENUE_KEY); } catch { }
+  try { localStorage.removeItem(LS_VENUE_KEY); } catch { /* localStorage non disponibile (privacy mode/quota piena): best-effort, si ignora (pulizia di una chiave legacy) */ }
 }
 
 // export solo per il test mirato staff-cache-empty-supabase; nessun nuovo consumer applicativo

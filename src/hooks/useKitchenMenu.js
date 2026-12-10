@@ -15,7 +15,9 @@ function loadMenu() {
         available: savedMap[item.id] !== undefined ? savedMap[item.id] : item.available !== false,
       }));
     }
-  } catch {}
+  } catch {
+    // lettura disponibilita' menu da localStorage non disponibile o JSON corrotto: si usa il catalogo di default
+  }
   return kitchenMenuItems.map((item) => ({ ...item, available: item.available !== false }));
 }
 
@@ -24,7 +26,9 @@ function saveMenu(items) {
     const map = {};
     items.forEach((i) => { map[i.id] = i.available; });
     localStorage.setItem(LS_KEY, JSON.stringify(map));
-  } catch {}
+  } catch {
+    // localStorage non disponibile (privacy mode/quota piena): best-effort, si ignora (cache locale della disponibilita')
+  }
 }
 
 async function supabaseUpsertMenuAvailability(itemId, available) {

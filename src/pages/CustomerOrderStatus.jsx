@@ -24,7 +24,9 @@ function readOwnedOrderIds() {
     // dell'ordine proprio era `walbox_kitchen_last_order_id` (scritto dallo stesso submit).
     const legacyId = localStorage.getItem('walbox_kitchen_last_order_id');
     if (legacyId && !ids.includes(legacyId)) ids.push(legacyId);
-  } catch { }
+  } catch {
+    // lettura dell'id ordine legacy da localStorage non disponibile: best-effort, si usano solo gli id gia' noti
+  }
   return ids;
 }
 

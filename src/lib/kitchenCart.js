@@ -87,7 +87,7 @@ export function saveCart({ items, note, fulfillmentType, pickupSlot }, storage) 
 export function clearCart(storage) {
   const store = storageOr(storage);
   if (!store) return;
-  try { store.removeItem(CART_STORAGE_KEY); } catch { }
+  try { store.removeItem(CART_STORAGE_KEY); } catch { /* storage non disponibile (privacy mode): best-effort, il carrello locale non e' critico */ }
 }
 
 function isOrderable(item) {
