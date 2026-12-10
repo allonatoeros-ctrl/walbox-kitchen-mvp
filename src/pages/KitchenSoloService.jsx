@@ -334,6 +334,7 @@ export function KitchenSoloServiceView({
   useEffect(() => {
     if (!undo) return undefined;
     const remaining = undo.expiresAt - Date.now();
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- ramo raro (timer undo scaduto), nessun loop
     if (remaining <= 0) { setUndo(null); return undefined; }
     const id = setTimeout(() => setUndo(null), remaining);
     return () => clearTimeout(id);
@@ -381,6 +382,7 @@ export function KitchenSoloServiceView({
   useEffect(() => {
     if (isPreview) return undefined;
     if (!focusOrder || focusOrder.status !== 'pending_counter_payment') {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- mostra subito lo stato 'checking' con cleanup cancelled nell'effect
       setCloseForCounter({ orderId: null, attempt: null, status: 'idle', message: null, tone: null });
       return undefined;
     }
@@ -1032,6 +1034,7 @@ export function KitchenSoloServiceView({
             ANNULLA
           </button>
           <span className="kss-undo-timer" data-testid="undo-timer">
+            {/* eslint-disable-next-line react-hooks/purity -- Date.now() nel render voluto: il tick a 1 s (riga ~329) forza il re-render del timer undo */}
             {Math.max(0, Math.ceil((undo.expiresAt - Date.now()) / 1000))}
           </span>
         </div>

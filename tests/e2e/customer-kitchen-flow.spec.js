@@ -676,7 +676,7 @@ test('4b. Back button on /kitchen/status meets 44x44 tap target on mobile viewpo
   }
 });
 
-test('5. Staff dashboard shows Eros', async ({ page }) => {
+test('5. Staff dashboard shows Eros', async () => {
   // GAP NOTO (STAFF UX CONSOLIDATION FASE 1, 2026-09-07): /kitchen/staff ora reindirizza a
   // /kitchen/solo, l'unica UI operativa. La coda live di Solo Service (KitchenSoloService.jsx)
   // mostra pero' solo orderCode + articoli nelle card (.kss-qcard-line1/-line2) e nel focus —

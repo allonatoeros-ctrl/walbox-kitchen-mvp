@@ -495,7 +495,7 @@ export function createOrdersSyncScheduler({
     if (inFlight) { dirty = true; return; } // coalescing: una sola fetch di coda al termine
     clearPoll();
     inFlight = true;
-    let ok = true;
+    let ok;
     try { ok = (await fetchFn()) !== false; } catch { ok = false; }
     inFlight = false;
     failures = ok ? 0 : failures + 1;

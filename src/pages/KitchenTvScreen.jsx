@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { useKitchenOrders } from '../hooks/useKitchenOrders';
 import { selectTvOrders } from '../lib/kitchenServiceRules';
 import { kitchenOrderStatuses } from '../data/kitchenMockData';
@@ -40,9 +40,10 @@ const KitchenTvScreen = () => {
   );
 
   // Auto refresh for "APPENA FATTO" recalculation
-  const [now, setNow] = useState(Date.now());
+  // Lo stato serve solo a forzare il re-render: l'ora vera si ricalcola nel render con new Date()
+  const [, setTick] = useState(0);
   useEffect(() => {
-    const interval = setInterval(() => setNow(Date.now()), 30000); // 30 sec
+    const interval = setInterval(() => setTick((n) => n + 1), 30000); // 30 sec
     return () => clearInterval(interval);
   }, []);
 
