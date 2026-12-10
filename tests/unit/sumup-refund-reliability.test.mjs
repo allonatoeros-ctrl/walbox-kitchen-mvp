@@ -46,6 +46,9 @@ before(async () => {
     plugins: [mockSupabasePlugin],
     ssr: { noExternal: ['@supabase/supabase-js'] },
     server: { middlewareMode: true },
+    // Nessuna scansione/pre-bundle delle dipendenze: in SSR non serve e, chiusa la server mentre la
+    // scansione (rolldown, nativa) e' ancora in corso, il processo puo' morire con SIGSEGV/SIGBUS.
+    optimizeDeps: { noDiscovery: true, include: [] },
   });
   ({ default: refundHandler } = await server.ssrLoadModule(path.join(ROOT, 'api/kitchen-sumup-refund.js')));
 });
