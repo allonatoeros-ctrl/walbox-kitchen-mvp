@@ -148,8 +148,15 @@ test.describe('Kitchen — Solo Service Mode V2', () => {
     await expect(page.getByTestId('sync-error-tag-W47')).toBeVisible();
   });
 
-  test('5. deviazione manuale sul banco: dopo l\'incasso torna a W43', async ({ page }) => {
+  test('5. deviazione manuale sul banco: dopo l\'incasso torna a W43 e l\'ordine risulta pagato', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
+    // RPC mockata con esito positivo (gli ordini seed non esistono lato server; senza mock il test
+    // dipenderebbe dai permessi reali dell'RPC e passerebbe "a vuoto": vedi 5b per il permesso negato).
+    let rpcCalls = 0;
+    await page.route('**/rest/v1/rpc/kitchen_payment_record_counter', (route) => {
+      rpcCalls += 1;
+      return route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+    });
     await page.goto('/kitchen/solo');
 
     await page.locator('.kss-qcard[data-order="W47"]').click();
@@ -158,6 +165,49 @@ test.describe('Kitchen — Solo Service Mode V2', () => {
 
     await page.getByTestId('next-action').click();
     await expect(page.getByTestId('focus-code')).toHaveText('W43');
+    // Incasso registrato: la coda "da pagare" si svuota (l'eventuale errore di sync riguarda il passaggio di
+    // stato su tabella, non mockato qui: non e' il pagamento).
+    await expect(page.getByTestId('kpi-paga')).toHaveText('0');
+    expect(rpcCalls).toBe(1);
+  });
+
+  test('5b. deviazione manuale sul banco con permesso NEGATO (42501): ordine NON pagato, errore visibile, un solo tentativo', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    // Come risponde PostgREST quando il ruolo non ha EXECUTE sulla funzione (migration #34: grant ad anon
+    // revocato): HTTP 401/403 con code 42501. Il client Supabase lo restituisce come `error` dell'RPC.
+    let rpcCalls = 0;
+    await page.route('**/rest/v1/rpc/kitchen_payment_record_counter', (route) => {
+      rpcCalls += 1;
+      return route.fulfill({
+        status: 403,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          code: '42501',
+          message: 'permission denied for function kitchen_payment_record_counter',
+          details: null,
+          hint: null,
+        }),
+      });
+    });
+    await page.goto('/kitchen/solo');
+
+    await page.locator('.kss-qcard[data-order="W47"]').click();
+    await expect(page.getByTestId('focus-code')).toHaveText('W47');
+    await page.getByTestId('next-action').click();
+
+    // L'ordine NON risulta pagato: resta "da incassare", marcato con l'errore di sync.
+    await expect(page.getByTestId('sync-error-tag-W47')).toBeVisible();
+    await expect(page.getByTestId('kpi-paga')).toHaveText('1');
+    await expect(page.getByTestId('kpi-dafare')).toHaveText('2');
+
+    // L'errore e' leggibile dall'operatore sull'ordine in focus (testo di useKitchenOrders.confirmPayment).
+    await page.locator('.kss-qcard[data-order="W47"]').click();
+    await expect(page.getByTestId('focus-code')).toHaveText('W47');
+    await expect(page.getByTestId('sync-error-banner')).toContainText('Pagamento non registrato — riprova');
+    await expect(page.getByTestId('next-action')).toContainText('CONFERMA PAGAMENTO');
+
+    // Nessun retry silenzioso: una sola chiamata RPC per un solo click.
+    expect(rpcCalls).toBe(1);
   });
 
   test('6. MENU / STORICO / ALERT restano secondari (overlay)', async ({ page }) => {
