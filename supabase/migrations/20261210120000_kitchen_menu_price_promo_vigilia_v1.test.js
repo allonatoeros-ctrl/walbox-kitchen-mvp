@@ -35,7 +35,7 @@ function fn(source, signature) {
 function revert(body) {
   return body
     // guard price_changed (commento incluso)
-    .replace(/  -- VIGILIA_PROMO_V1:[\s\S]*?RAISE EXCEPTION 'price_changed';\n  END IF;\n\n/, '')
+    .replace(/ {2}-- VIGILIA_PROMO_V1:[\s\S]*?RAISE EXCEPTION 'price_changed';\n  END IF;\n\n/, '')
     // INSERT righe: prezzo effettivo su riga propria -> m.price in coda
     .replace(/,\n\s*public\.kitchen_menu_effective_price\(m\.venue_id, m\.item_id, m\.price\)/g, ', m.price')
     // somma totale
