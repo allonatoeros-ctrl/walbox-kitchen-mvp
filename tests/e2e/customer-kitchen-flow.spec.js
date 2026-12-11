@@ -1485,8 +1485,74 @@ for (const vp of [{ width: 390, height: 844 }, { width: 430, height: 932 }]) {
       await expect(page.locator('.kitch-bottom-bar')).toContainText('29,00 €');
       await expect(page.locator('.kitch-drawer')).toHaveCount(0);
     });
+
+    // Accessibilita': la guardia riguarda solo i tocchi col dito. Tastiera e tecnologie assistive (click con detail 0)
+    // devono aprire il sacco anche subito dopo l'aggiunta, cioe' DENTRO la finestra di 500 ms e nello stesso punto.
+    for (const key of ['Enter', 'Space']) {
+      test(`tastiera: ${key} sul dock subito dopo l'aggiunta (dentro la guardia) apre il sacco`, async ({ page }) => {
+        const { x, y } = await openAndPlaceCtaAtBottom(page);
+        await page.touchscreen.tap(x, y);
+        await expect(page.locator('.kitch-bottom-bar')).toContainText('1 · Vai alla cassa');
+        await page.getByTestId('kitch-dock-cta').focus();
+        await page.keyboard.press(key);
+        await expect(page.locator('.kitch-drawer')).toHaveCount(1);
+      });
+    }
+
+    test('click sintetico (detail 0, screen reader) subito dopo l\'aggiunta, anche nello stesso punto, apre il sacco', async ({ page }) => {
+      const { x, y } = await openAndPlaceCtaAtBottom(page);
+      await page.touchscreen.tap(x, y);
+      await expect(page.locator('.kitch-bottom-bar')).toContainText('1 · Vai alla cassa');
+      await page.getByTestId('kitch-dock-cta').evaluate((el, pt) => {
+        el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 0, clientX: pt.x, clientY: pt.y }));
+      }, { x, y });
+      await expect(page.locator('.kitch-drawer')).toHaveCount(1);
+    });
+
+    test('5 prodotti di fila in 2 categorie (tocchi rapidi su AGGIUNGI): nessun tocco perso, conteggio 5, sacco chiuso', async ({ page }) => {
+      await page.clock.setFixedTime(new Date('2026-09-14T15:00:00'));
+      await page.goto('/kitchen?table=12&nickname=Eros');
+      await openCategoryList(page, 'PESI MASSIMI');
+      // Porta il pulsante a meta' schermo (fuori dal dock) e tocca subito, senza attese tra un prodotto e l'altro.
+      const tapMid = async (locator) => {
+        await locator.evaluate((el) => {
+          const r = el.getBoundingClientRect();
+          window.scrollBy(0, r.top + r.height / 2 - window.innerHeight / 2);
+        });
+        const b = await locator.boundingBox();
+        await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2);
+      };
+      for (const i of [0, 1, 2]) {
+        await tapMid(page.locator('.pm-list .pc-card').nth(i).getByTestId('pmx-solo-cta'));
+      }
+      await expect(page.locator('.kitch-bottom-bar')).toContainText('3 · Vai alla cassa');
+      // Seconda categoria: dal tab BEVANDE, due bevande di fila.
+      await page.getByRole('button', { name: /^BEVANDE$/i }).first().click();
+      await expect(page.locator('.bv-list .pc-card--compact')).toHaveCount(8);
+      for (const name of ['Aggiungi Acqua', 'Aggiungi Pepsi 33cl']) {
+        await tapMid(page.locator('.bv-list').getByRole('button', { name }));
+      }
+      await expect(page.locator('.kitch-bottom-bar')).toContainText('5 · Vai alla cassa');
+      await page.waitForTimeout(700);
+      await expect(page.locator('.kitch-drawer')).toHaveCount(0);
+      // Tocco voluto sul dock dopo la guardia: apre il sacco con le 5 righe.
+      await page.getByTestId('kitch-dock-cta').tap();
+      await expect(page.locator('.kitch-drawer')).toHaveCount(1);
+      await expect(page.locator('.kitch-drawer-row')).toHaveCount(5);
+    });
   });
 }
+
+// Bug 23c — mouse desktop: la guardia non deve mai bloccare un click normale sul dock (punto diverso dall'ultimo click).
+test('23f. bug 23c — desktop con mouse: AGGIUNGI e subito VAI ALLA CASSA (altro punto) apre il sacco', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-09-14T15:00:00'));
+  await page.goto('/kitchen?table=12&nickname=Eros');
+  await openCategoryList(page, 'PESI MASSIMI');
+  await page.locator('.pm-list .pc-card', { hasText: 'Pastrami' }).getByTestId('pmx-solo-cta').click();
+  await expect(page.locator('.kitch-bottom-bar')).toContainText('1 · Vai alla cassa');
+  await page.getByTestId('kitch-dock-cta').click();
+  await expect(page.locator('.kitch-drawer')).toHaveCount(1);
+});
 
 test('23d. H7: doppio tap su AGGIUNGI IL MENU aggiunge un solo menu', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-09-14T15:00:00'));
