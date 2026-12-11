@@ -1042,7 +1042,7 @@ function loadProfile(name) {
   let raw;
   try {
     raw = fs.readFileSync(profilePath, 'utf8');
-  } catch (err) {
+  } catch {
     const e = new Error(`Profilo "${projectName}" non trovato: ${profilePath}`);
     e.exitCode = explicit ? EXIT_USAGE : EXIT_RUNTIME;
     throw e;

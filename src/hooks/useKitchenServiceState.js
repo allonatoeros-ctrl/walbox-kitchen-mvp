@@ -16,14 +16,18 @@ function loadCachedOpen() {
       const parsed = JSON.parse(saved);
       if (typeof parsed.isOpen === 'boolean') return parsed.isOpen;
     }
-  } catch {}
+  } catch {
+    // lettura cache stato servizio da localStorage non disponibile o JSON corrotto: si usa il default (aperto)
+  }
   return true;
 }
 
 function saveCachedOpen(isOpen) {
   try {
     localStorage.setItem(LS_KEY, JSON.stringify({ isOpen }));
-  } catch {}
+  } catch {
+    // localStorage non disponibile (privacy mode/quota piena): best-effort, si ignora (cache locale; lo stato vero viene da Supabase)
+  }
 }
 
 async function fetchServiceState() {

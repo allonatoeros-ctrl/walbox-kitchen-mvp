@@ -12,7 +12,9 @@ function readSession() {
         nickname: s.nickname || 'Ospite Walrus',
       };
     }
-  } catch { }
+  } catch {
+    // lettura sessione cliente da localStorage non disponibile o JSON corrotto: si usano i valori di default
+  }
   return { table: '', nickname: 'Ospite Walrus' };
 }
 
@@ -30,7 +32,9 @@ export function useCustomerSession() {
     const updated = { table, nickname };
     try {
       localStorage.setItem(LS_KEY, JSON.stringify(updated));
-    } catch { }
+    } catch {
+      // localStorage non disponibile (privacy mode/quota piena): best-effort, si ignora; la sessione resta comunque in memoria (setSession)
+    }
     setSession(updated);
   };
 

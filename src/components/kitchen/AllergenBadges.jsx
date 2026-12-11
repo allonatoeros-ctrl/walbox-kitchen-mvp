@@ -2,6 +2,7 @@
 // (5 section custom + card generica) mantengano ognuna la propria mappa e
 // finiscano per divergere (già successo: chiave `noci` mentre i dati usano
 // `frutta_secca`, es. item-017 MORTAZZA CLASSE ALTA e item-035 LARDO & NOCI).
+// eslint-disable-next-line react-refresh/only-export-components -- mappa costante condivisa dalle card: spostarla in src/lib toccherebbe gli import di ~6 card (fuori scope lint)
 export const ALLERGEN_LABEL = {
   glutine:      '🌾 Glutine',
   latte:        '🥛 Latte',

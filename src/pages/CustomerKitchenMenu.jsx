@@ -288,6 +288,7 @@ export default function CustomerKitchenMenu() {
   // il banner sparisce non appena lo stato arriva, senza permanenza artificiale.
   useEffect(() => {
     const owned = ownedOrderIdsWithLegacy();
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- stato derivato da orders + localStorage (impuro), un re-render in piu', deps [orders], nessun loop
     if (!owned.length) { setBannerOrderId(null); return; }
     const mine = orders.filter((o) => owned.includes(o.id));
     // payment_abandoned (S5) è terminale: non è un "ordine attivo" da seguire.
@@ -303,6 +304,7 @@ export default function CustomerKitchenMenu() {
   useEffect(() => {
     if (cartRestored || !menuItems?.length) return;
     const { items } = reconcileCartItems(restoredCart.items, menuItems, kitchenPesiMassimiCombos);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- ripristino carrello one-shot protetto da cartRestored, attende il catalogo
     if (items.length) setOrderItems(items);
     setCartRestored(true);
   }, [cartRestored, menuItems, restoredCart]);
@@ -417,8 +419,11 @@ export default function CustomerKitchenMenu() {
   const exitArmedRef = useRef(false);
   const exitTimerRef = useRef(null);
   const [exitHint, setExitHint] = useState(false);
+  // eslint-disable-next-line react-hooks/refs -- pattern latest-ref per l'handler popstate (tasto indietro): cambiarlo richiede test e2e del carrello
   cartOpenRef.current = cartOpen;
+  // eslint-disable-next-line react-hooks/refs -- pattern latest-ref per l'handler popstate (tasto indietro): cambiarlo richiede test e2e del carrello
   activeCategoryRef.current = activeCategory;
+  // eslint-disable-next-line react-hooks/refs -- pattern latest-ref per l'handler popstate (tasto indietro): cambiarlo richiede test e2e del carrello
   cartCountRef.current = orderItems.length;
 
   // Sacco: salva lo scroll all'apertura e lo rimette alla chiusura. Il back reale del telefono
@@ -448,6 +453,7 @@ export default function CustomerKitchenMenu() {
     const restored = window.history.state;
     if (restored?.view && !restored.root) {
       if (restored.category && CATEGORIES.some((c) => c.key === restored.category)) {
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- lettura di window.history.state (sistema esterno) nell'effect di mount, una sola volta
         setActiveCategory(restored.category);
       }
       window.history.replaceState({ view: 'menu', category: restored.category }, '', '/kitchen');
@@ -688,6 +694,7 @@ export default function CustomerKitchenMenu() {
   };
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- stato derivato: calcolarlo nel render puo' far lampeggiare il carrello; idempotente, nessun loop
     if (cartOpen && orderItems.length === 0) setCartOpen(false);
   }, [orderItems.length, cartOpen]);
 
@@ -719,6 +726,7 @@ export default function CustomerKitchenMenu() {
   // buttato finirebbe sull'ordine successivo, che magari la cipolla non ce l'ha nemmeno.
   useEffect(() => {
     if (!cartRestored || orderItems.length > 0) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- updater funzionali idempotenti (no-op se gia' vuoti), nessun loop
     setCustomerNote((prev) => (prev ? '' : prev));
     setFulfillmentType((prev) => (prev ? null : prev));
     setPickupSlot((prev) => (prev ? null : prev));
