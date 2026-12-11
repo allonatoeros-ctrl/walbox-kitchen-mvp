@@ -203,7 +203,16 @@ function ownedOrderIdsWithLegacy() {
   return ids;
 }
 
-// Bug 23c: un tocco sul dock entro questa finestra e raggio dall'ultimo tocco fuori dal dock e' un doppio tap involontario.
+// Bug 23c — guardia anti doppio tap sul dock "VAI ALLA CASSA". Un click sul dock e' ignorato SOLO se arriva entro
+// DOCK_TAP_GUARD_MS (tempo) E DOCK_TAP_GUARD_RADIUS_PX (distanza) dall'ultimo tocco FUORI dal dock (di solito AGGIUNGI).
+// Tastiera e screen reader (click con detail 0) non sono mai bloccati. Sono due parametri da regolare se serve.
+//  - DOCK_TAP_GUARD_MS = 500: durata della "memoria" dell'ultimo tocco. Un doppio tap umano e la finestra double-tap
+//    dei telefoni stanno sotto ~300-500 ms. ALZARLO: protegge di piu' ma ignora anche un tocco voluto sul dock fatto
+//    subito dopo; ABBASSARLO: il doppio tap piu' lento (es. 400 ms) torna ad aprire il sacco.
+//  - DOCK_TAP_GUARD_RADIUS_PX = 40: distanza massima tra i due tocchi per considerarli "lo stesso punto". Circa un
+//    polpastrello (area di tocco consigliata ~44 px). ALZARLO: ignora anche tocchi voluti vicini al punto dell'add;
+//    ABBASSARLO: un doppio tap un po' impreciso cade fuori dal raggio e apre il sacco.
+// Testate in tests/e2e/customer-kitchen-flow.spec.js, blocchi 23c, 23e e 23f.
 const DOCK_TAP_GUARD_MS = 500;
 const DOCK_TAP_GUARD_RADIUS_PX = 40;
 
