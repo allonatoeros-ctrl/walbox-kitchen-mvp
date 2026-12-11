@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { gotoSeedOrigin } from './helpers/navigation.js';
 import { serviceNightWindow, serviceNightWindowFor, shiftServiceNight } from '../../src/lib/kitchenServiceRules.js';
 
 // Kitchen Analytics V1 — selettore service night (Gate 1 approvato da Eros 2026-09-21).
@@ -43,7 +44,7 @@ function seedOrders() {
 }
 
 test.beforeEach(async ({ page }) => {
-  await page.goto('/');
+  await gotoSeedOrigin(page);
   await page.evaluate(() => localStorage.clear());
   await page.evaluate(
     ({ key, data }) => localStorage.setItem(key, JSON.stringify(data)),

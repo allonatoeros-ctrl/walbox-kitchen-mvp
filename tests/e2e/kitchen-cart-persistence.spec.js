@@ -1,6 +1,7 @@
 // kitchen-cart-persistence.spec.js — IL SACCO sopravvive a refresh, back/forward e riapertura.
 // (fix UX 1 del 2026-09-16)
 import { test, expect } from '@playwright/test';
+import { combo, fmtFixed } from './helpers/menuPrices.js';
 
 const CART_KEY = 'walbox_kitchen_cart_v1';
 
@@ -8,9 +9,11 @@ const CART_KEY = 'walbox_kitchen_cart_v1';
 // catalogo, correzione Eros 2026-09-22).
 const EVENING = new Date('2026-09-14T19:00:00');
 const INCLUDED_BEER = 'Keiler Helles';
-// MENU OTTOBRE (2026-10-28): il panino Pulled Pork non ha piu il MENU (ora sta sul Box). Si usa il
-// Pastrami: MENU con birra 17,90, con bibita 16,90.
+// Si usa il Pastrami (item-010). Prezzi dalla fonte dati (kitchenMockData + migration 20261030150000,
+// decisione Eros 2026-10-30): MENU a 20 €, stesso prezzo con birra o con bibita.
 const MENU_CARD = 'Pastrami';
+const MENU_BEER_PRICE = fmtFixed(combo('item-010').price);
+const MENU_DRINK_PRICE = fmtFixed(combo('item-010').softDrink.price);
 
 async function gotoMenu(page) {
   await page.clock.setFixedTime(EVENING);
@@ -41,11 +44,11 @@ async function openCart(page) {
 test('refresh: item, quantita e birra del FALLO PESANTE restano nel sacco', async ({ page }) => {
   await gotoMenu(page);
   const beer = await addFalloPesante(page);
-  await expect(page.locator('.kitch-bottom-bar')).toContainText('17,90 €');
+  await expect(page.locator('.kitch-bottom-bar')).toContainText(MENU_BEER_PRICE);
 
   await page.reload();
 
-  await expect(page.locator('.kitch-bottom-bar')).toContainText('17,90 €');
+  await expect(page.locator('.kitch-bottom-bar')).toContainText(MENU_BEER_PRICE);
   await openCart(page);
   await expect(page.locator('.kitch-drawer')).toContainText('FALLO PESANTE');
   await expect(page.locator('.kitch-drawer')).toContainText(beer.toUpperCase().slice(0, 6));
@@ -59,11 +62,11 @@ test('refresh: il MENU con BIBITA resta nel sacco sulla sua variante, a prezzo b
   await card.getByTestId('fallo-pesante-group-drinks').click();
   await card.locator('.pm-drink-pill', { hasText: 'Pepsi Zero' }).click();
   await card.getByTestId('fallo-pesante-cta').click();
-  await expect(page.locator('.kitch-bottom-bar')).toContainText('16,90 €');
+  await expect(page.locator('.kitch-bottom-bar')).toContainText(MENU_DRINK_PRICE);
 
   await page.reload();
 
-  await expect(page.locator('.kitch-bottom-bar')).toContainText('16,90 €');
+  await expect(page.locator('.kitch-bottom-bar')).toContainText(MENU_DRINK_PRICE);
   await openCart(page);
   await expect(page.locator('.kitch-drawer')).toContainText('PASTRAMI — FALLO PESANTE');
   await expect(page.locator('.kitch-drawer')).toContainText('PEPSI ZERO');
@@ -83,10 +86,11 @@ test('carrello vecchio (MENU a 19 sul panino Pulled Pork, Schweppes): riprezzato
     ] }));
   }, CART_KEY);
   await page.goto('/kitchen?nickname=Eros');
-  // Resta solo il MENU item-040, ora MENU del Box a 15,90; Schweppes (sola o nel menu) scartate.
-  await expect(page.locator('.kitch-bottom-bar')).toContainText('15,90 €');
+  // Resta solo il MENU item-040: MENU del panino Pulled Pork (2a7abaf) a prezzo corrente (19 €); Schweppes (sola o nel menu)
+  // e il MENU item-041 con Schweppes scartati. Fonte: src/lib/kitchenCart.test.js ("carrelli vecchi ... mai incoerenti").
+  await expect(page.locator('.kitch-bottom-bar')).toContainText(fmtFixed(combo('item-009').price));
   await openCart(page);
-  await expect(page.locator('.kitch-drawer')).toContainText('BOX PULLED PORK — FALLO PESANTE');
+  await expect(page.locator('.kitch-drawer')).toContainText('PULLED PORK — FALLO PESANTE');
   await expect(page.locator('.kitch-drawer')).not.toContainText('SCHWEPPES');
 });
 
@@ -110,12 +114,12 @@ test('refresh: nota e scelta di ritiro restano, e la nota e subito visibile', as
 test('back/forward fuori e dentro /kitchen: il sacco resta', async ({ page }) => {
   await gotoMenu(page);
   await addFalloPesante(page);
-  await expect(page.locator('.kitch-bottom-bar')).toContainText('17,90 €');
+  await expect(page.locator('.kitch-bottom-bar')).toContainText(MENU_BEER_PRICE);
 
   await page.goto('/kitchen/status');
   await page.goBack();
 
-  await expect(page.locator('.kitch-bottom-bar')).toContainText('17,90 €');
+  await expect(page.locator('.kitch-bottom-bar')).toContainText(MENU_BEER_PRICE);
 });
 
 test('riapertura della pagina in una nuova navigazione: il sacco e ancora li', async ({ page }) => {
@@ -123,7 +127,7 @@ test('riapertura della pagina in una nuova navigazione: il sacco e ancora li', a
   await addFalloPesante(page);
   await page.goto('about:blank');
   await page.goto('/kitchen');
-  await expect(page.locator('.kitch-bottom-bar')).toContainText('17,90 €');
+  await expect(page.locator('.kitch-bottom-bar')).toContainText(MENU_BEER_PRICE);
 });
 
 test('quantita: il + persiste e il totale e ricalcolato', async ({ page }) => {
@@ -131,10 +135,10 @@ test('quantita: il + persiste e il totale e ricalcolato', async ({ page }) => {
   await addFalloPesante(page);
   await openCart(page);
   await page.locator('.kitch-drawer').getByRole('button', { name: /Aggiungi uno/i }).first().click();
-  await expect(page.locator('.kitch-drawer')).toContainText('35,80 €');
+  await expect(page.locator('.kitch-drawer')).toContainText(fmtFixed(2 * combo('item-010').price));
 
   await page.reload();
-  await expect(page.locator('.kitch-bottom-bar')).toContainText('35,80 €');
+  await expect(page.locator('.kitch-bottom-bar')).toContainText(fmtFixed(2 * combo('item-010').price));
 });
 
 test('svuotamento esplicito col cestino: sacco vuoto, e resta vuoto dopo il refresh', async ({ page }) => {
@@ -155,6 +159,11 @@ test('svuotamento esplicito col cestino: sacco vuoto, e resta vuoto dopo il refr
 });
 
 test('il sacco NON viene svuotato quando l invio fallisce', async ({ page }) => {
+  // L'invio fallisce per un errore del server simulato (RPC di creazione ordine in 500, come il test 3k del flusso cliente):
+  // il test non dipende piu' dal backend irraggiungibile (con lo stack locale l'ordine verrebbe creato davvero).
+  await page.route('**/rest/v1/rpc/kitchen_customer_create_order_v2', (route) =>
+    route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'internal_error' }) })
+  );
   await gotoMenu(page);
   await addFalloPesante(page);
   await openCart(page);
@@ -163,9 +172,9 @@ test('il sacco NON viene svuotato quando l invio fallisce', async ({ page }) => 
   await page.getByTestId('customer-name-input').fill('Marco');
   await page.getByTestId('pay-lane-counter').click();
 
-  // senza Supabase configurato la creazione ordine fallisce: il carrello deve restare intatto
+  // la creazione ordine fallisce (RPC mockata in errore): il carrello deve restare intatto
   await expect(page.getByTestId('order-submit-error')).toBeVisible();
-  await expect(page.locator('.kitch-drawer')).toContainText('17,90 €');
+  await expect(page.locator('.kitch-drawer')).toContainText(MENU_BEER_PRICE);
   const saved = await page.evaluate((k) => JSON.parse(localStorage.getItem(k) || 'null'), CART_KEY);
   expect(saved.items.length).toBe(1);
 });

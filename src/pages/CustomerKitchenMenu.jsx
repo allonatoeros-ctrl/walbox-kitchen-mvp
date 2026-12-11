@@ -203,6 +203,19 @@ function ownedOrderIdsWithLegacy() {
   return ids;
 }
 
+// Bug 23c — guardia anti doppio tap sul dock "VAI ALLA CASSA". Un click sul dock e' ignorato SOLO se arriva entro
+// DOCK_TAP_GUARD_MS (tempo) E DOCK_TAP_GUARD_RADIUS_PX (distanza) dall'ultimo tocco FUORI dal dock (di solito AGGIUNGI).
+// Tastiera e screen reader (click con detail 0) non sono mai bloccati. Sono due parametri da regolare se serve.
+//  - DOCK_TAP_GUARD_MS = 500: durata della "memoria" dell'ultimo tocco. Un doppio tap umano e la finestra double-tap
+//    dei telefoni stanno sotto ~300-500 ms. ALZARLO: protegge di piu' ma ignora anche un tocco voluto sul dock fatto
+//    subito dopo; ABBASSARLO: il doppio tap piu' lento (es. 400 ms) torna ad aprire il sacco.
+//  - DOCK_TAP_GUARD_RADIUS_PX = 40: distanza massima tra i due tocchi per considerarli "lo stesso punto". Circa un
+//    polpastrello (area di tocco consigliata ~44 px). ALZARLO: ignora anche tocchi voluti vicini al punto dell'add;
+//    ABBASSARLO: un doppio tap un po' impreciso cade fuori dal raggio e apre il sacco.
+// Testate in tests/e2e/customer-kitchen-flow.spec.js, blocchi 23c, 23e e 23f.
+const DOCK_TAP_GUARD_MS = 500;
+const DOCK_TAP_GUARD_RADIUS_PX = 40;
+
 export default function CustomerKitchenMenu() {
   const { session, saveSession } = useCustomerSession();
   // Tasto indietro da SumUp: se c'è un ordine suo in volo verso il pagamento, riporta il cliente
@@ -685,6 +698,29 @@ export default function CustomerKitchenMenu() {
     if (cartOpen && orderItems.length === 0) setCartOpen(false);
   }, [orderItems.length, cartOpen]);
 
+  // Bug 23c: al primo panino il dock "VAI ALLA CASSA" compare in basso, spesso proprio sopra il pulsante
+  // AGGIUNGI appena premuto; un secondo tocco ravvicinato nello stesso punto cadeva sul dock e apriva il sacco.
+  // Si ricorda l'ultimo tocco FUORI dal dock per DOCK_TAP_GUARD_MS: se il dock riceve un tocco quasi nello stesso
+  // punto (<= DOCK_TAP_GUARD_RADIUS_PX) e' il "secondo tocco" e viene ignorato. Un tocco in un altro punto, un tocco
+  // lento (>0,5 s) o la tastiera (Enter: detail 0) funzionano come prima. Timer, non Date.now (test con orologio fisso).
+  const lastOutsideTapRef = useRef(null);
+  useEffect(() => {
+    let timer = null;
+    const onPointerDown = (e) => {
+      if (e.target?.closest?.('.kitch-bottom-bar')) return;
+      lastOutsideTapRef.current = { x: e.clientX, y: e.clientY };
+      clearTimeout(timer);
+      timer = setTimeout(() => { lastOutsideTapRef.current = null; }, DOCK_TAP_GUARD_MS);
+    };
+    document.addEventListener('pointerdown', onPointerDown, true);
+    return () => { document.removeEventListener('pointerdown', onPointerDown, true); clearTimeout(timer); };
+  }, []);
+  const isEchoOfRecentTap = (e) => {
+    const last = lastOutsideTapRef.current;
+    if (!last || e.detail === 0) return false;
+    return Math.hypot(e.clientX - last.x, e.clientY - last.y) <= DOCK_TAP_GUARD_RADIUS_PX;
+  };
+
   // Sacco svuotato (cestino, o ultima riga rimossa): cadono anche nota e scelta di ritiro.
   // Sono contestuali a QUEL sacco — una nota "senza cipolla" sopravvissuta a un carrello
   // buttato finirebbe sull'ordine successivo, che magari la cipolla non ce l'ha nemmeno.
@@ -1011,7 +1047,8 @@ export default function CustomerKitchenMenu() {
               <button
                 type="button"
                 className="kitch-btn-vai kb-ticket"
-                onClick={() => setCartOpen(true)}
+                data-testid="kitch-dock-cta"
+                onClick={(e) => { if (isEchoOfRecentTap(e)) return; setCartOpen(true); }}
               >
                 <span ref={cartIconRef}>{itemCount} · Vai alla cassa</span>
                 <span>{`${total.toFixed(2).replace('.', ',')} €`}</span>
