@@ -9,11 +9,13 @@
 // Stesso harness della suite Solo Service: ordini seminati su localStorage (chiave staff), guard
 // bypassato da playwright.config.js. Nessun Supabase reale richiesto.
 import { test, expect } from '@playwright/test';
+import { gotoSeedOrigin } from './helpers/navigation.js';
+import { combo, fmt } from './helpers/menuPrices.js';
 
 const LS_ORDERS = 'walbox_kitchen_orders_demo';
 
 async function seed(page, orders) {
-  await page.goto('/');
+  await gotoSeedOrigin(page);
   await page.evaluate(() => localStorage.clear());
   await page.evaluate(
     ({ key, data }) => localStorage.setItem(key, JSON.stringify(data)),
@@ -202,7 +204,7 @@ test.describe('P0-2 — la birra sopravvive dal catalogo reale alla nota, per tu
     await card.locator('.pm-beer-detail').getByRole('button', { name: 'SCEGLI QUESTA BIRRA' }).click();
 
     await expect(heavy).toBeEnabled();
-    await expect(heavy).toHaveText('AGGIUNGI IL MENU · 17,90 €');
+    await expect(heavy).toHaveText(`AGGIUNGI IL MENU · ${fmt(combo('item-010').price)}`) // fonte: kitchenMockData + migration 20261030150000;
     await heavy.scrollIntoViewIfNeeded();
     await heavy.click();
 

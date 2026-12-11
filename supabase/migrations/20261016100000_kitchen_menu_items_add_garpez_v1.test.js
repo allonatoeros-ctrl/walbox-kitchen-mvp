@@ -10,7 +10,7 @@ import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { kitchenMenuItems } from '../../src/data/kitchenMockData.js';
+import { kitchenMenuItems } from './fixtures/kitchenMockData.add_garpez_v1.frozen.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const src = readFileSync(join(__dirname, '20261016100000_kitchen_menu_items_add_garpez_v1.sql'), 'utf8');

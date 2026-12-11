@@ -1,4 +1,9 @@
 import { defineConfig, devices } from '@playwright/test';
+import { localSupabaseEnv } from './scripts/e2e-local-guard.mjs';
+
+// Guardia anti-produzione: la suite gira solo contro uno stack Supabase LOCALE.
+// Avvialo con scripts/e2e-local-stack.sh e carica le env: eval "$(scripts/e2e-local-stack.sh env)".
+const { url: supabaseUrl, anonKey: supabaseAnonKey } = localSupabaseEnv();
 
 export default defineConfig({
   testDir: './tests/e2e',
@@ -30,6 +35,10 @@ export default defineConfig({
     url: 'http://127.0.0.1:5174',
     reuseExistingServer: false,
     timeout: 120 * 1000,
-    env: { VITE_E2E_BYPASS_STAFF_AUTH: 'true' },
+    env: {
+      VITE_E2E_BYPASS_STAFF_AUTH: 'true',
+      VITE_SUPABASE_URL: supabaseUrl,
+      VITE_SUPABASE_ANON_KEY: supabaseAnonKey,
+    },
   },
 });

@@ -1,7 +1,8 @@
 import { test, expect } from '@playwright/test';
+import { gotoSeedOrigin } from './helpers/navigation.js';
 
 test.beforeEach(async ({ page }) => {
-  await page.goto('/');
+  await gotoSeedOrigin(page);
   await page.evaluate(() => localStorage.clear());
 });
 
