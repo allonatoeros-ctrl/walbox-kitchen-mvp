@@ -203,6 +203,9 @@ function ownedOrderIdsWithLegacy() {
   return ids;
 }
 
+// Bug 23c: finestra in cui il dock appena comparso ignora il tocco (un tocco lento voluto dopo ~0,5 s funziona).
+const DOCK_TAP_GUARD_MS = 500;
+
 export default function CustomerKitchenMenu() {
   const { session, saveSession } = useCustomerSession();
   // Tasto indietro da SumUp: se c'è un ordine suo in volo verso il pagamento, riporta il cliente
@@ -678,6 +681,18 @@ export default function CustomerKitchenMenu() {
     if (cartOpen && orderItems.length === 0) setCartOpen(false);
   }, [orderItems.length, cartOpen]);
 
+  // Bug 23c: al primo panino il dock "VAI ALLA CASSA" compare in basso, spesso proprio sopra il pulsante
+  // AGGIUNGI appena premuto; un secondo tocco ravvicinato nello stesso punto cadeva sul dock e apriva il sacco.
+  // Per DOCK_TAP_GUARD_MS dalla comparsa il dock ignora il tocco. Timer (non Date.now) e ref (niente re-render).
+  const dockGuardRef = useRef(false);
+  const dockVisible = itemCount > 0;
+  useEffect(() => {
+    if (!dockVisible) { dockGuardRef.current = false; return undefined; }
+    dockGuardRef.current = true;
+    const t = setTimeout(() => { dockGuardRef.current = false; }, DOCK_TAP_GUARD_MS);
+    return () => clearTimeout(t);
+  }, [dockVisible]);
+
   // Sacco svuotato (cestino, o ultima riga rimossa): cadono anche nota e scelta di ritiro.
   // Sono contestuali a QUEL sacco — una nota "senza cipolla" sopravvissuta a un carrello
   // buttato finirebbe sull'ordine successivo, che magari la cipolla non ce l'ha nemmeno.
@@ -1003,7 +1018,8 @@ export default function CustomerKitchenMenu() {
               <button
                 type="button"
                 className="kitch-btn-vai kb-ticket"
-                onClick={() => setCartOpen(true)}
+                data-testid="kitch-dock-cta"
+                onClick={() => { if (dockGuardRef.current) return; setCartOpen(true); }}
               >
                 <span ref={cartIconRef}>{itemCount} · Vai alla cassa</span>
                 <span>{`${total.toFixed(2).replace('.', ',')} €`}</span>
