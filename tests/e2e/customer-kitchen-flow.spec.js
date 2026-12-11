@@ -1415,6 +1415,79 @@ test('23c. H7: pulsante unico anche per il solo panino — niente "+" in alto, d
   await expect(page.locator('.kitch-bottom-bar')).toContainText('29,00 €');
 });
 
+// Bug 23c (telefono): al primo panino il dock "VAI ALLA CASSA" compare in basso; se AGGIUNGI PANINO e' nella fascia
+// bassa dello schermo il dock gli finisce sopra e un secondo tocco ravvicinato nello stesso punto apriva il sacco.
+for (const vp of [{ width: 390, height: 844 }, { width: 430, height: 932 }]) {
+  test.describe(`23e. bug 23c — tocchi ravvicinati con dock sovrapposto (${vp.width}x${vp.height}, touch)`, () => {
+    test.use({ viewport: vp, hasTouch: true, isMobile: true });
+
+    // Porta il pulsante AGGIUNGI del Pastrami a ~8 px dal bordo basso: la' comparira' il dock.
+    async function openAndPlaceCtaAtBottom(page) {
+      await page.clock.setFixedTime(new Date('2026-09-14T15:00:00'));
+      await page.goto('/kitchen?table=12&nickname=Eros');
+      await openCategoryList(page, 'PESI MASSIMI');
+      const pastrami = page.locator('.pm-list .pc-card', { hasText: 'Pastrami' });
+      const cta = pastrami.getByTestId('pmx-solo-cta');
+      await cta.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        window.scrollBy(0, r.bottom - (window.innerHeight - 8));
+      });
+      await page.waitForTimeout(400);
+      const box = await cta.boundingBox();
+      return { pastrami, cta, x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    }
+
+    for (const gap of [0, 150, 300]) {
+      test(`due tap ravvicinati (${gap} ms) sullo stesso punto = 1 panino, il sacco resta chiuso`, async ({ page }) => {
+        const { pastrami, x, y } = await openAndPlaceCtaAtBottom(page);
+        await page.touchscreen.tap(x, y);
+        if (gap) await page.waitForTimeout(gap);
+        await page.touchscreen.tap(x, y);
+        await expect(page.locator('.kitch-bottom-bar')).toContainText('1 · Vai alla cassa');
+        await page.waitForTimeout(200);
+        await expect(page.locator('.kitch-drawer')).toHaveCount(0);
+        await expect(pastrami.getByTestId('poster-card-qty')).toContainText('×1');
+      });
+    }
+
+    test('tocco lento e voluto su VAI ALLA CASSA (dopo la finestra di guardia) apre il sacco; chiudendolo il dock resta', async ({ page }) => {
+      const { x, y } = await openAndPlaceCtaAtBottom(page);
+      await page.touchscreen.tap(x, y);
+      await expect(page.locator('.kitch-bottom-bar')).toContainText('1 · Vai alla cassa');
+      await page.waitForTimeout(800);
+      await page.getByTestId('kitch-dock-cta').tap();
+      await expect(page.locator('.kitch-drawer')).toHaveCount(1);
+      // Tasto "indietro" dal sacco: si chiude e il dock e' ancora li', cliccabile senza nuove guardie.
+      await page.getByRole('button', { name: 'Chiudi il sacco' }).tap();
+      await expect(page.locator('.kitch-drawer')).toHaveCount(0);
+      await expect(page.locator('.kitch-bottom-bar')).toContainText('1 · Vai alla cassa');
+      await page.getByTestId('kitch-dock-cta').tap();
+      await expect(page.locator('.kitch-drawer')).toHaveCount(1);
+    });
+
+    test('tastiera: Enter sul dock dopo la guardia apre il sacco', async ({ page }) => {
+      const { x, y } = await openAndPlaceCtaAtBottom(page);
+      await page.touchscreen.tap(x, y);
+      await expect(page.locator('.kitch-bottom-bar')).toContainText('1 · Vai alla cassa');
+      await page.waitForTimeout(800);
+      await page.getByTestId('kitch-dock-cta').focus();
+      await page.keyboard.press('Enter');
+      await expect(page.locator('.kitch-drawer')).toHaveCount(1);
+    });
+
+    test('piu panini di fila: un tap a testa (dopo AGGIUNTO) = 2 righe, sacco mai aperto da solo', async ({ page }) => {
+      const { pastrami, cta, x, y } = await openAndPlaceCtaAtBottom(page);
+      await page.touchscreen.tap(x, y);
+      await expect(cta).toHaveText('AGGIUNTO ✓');
+      await expect(cta).toHaveText('AGGIUNGI PANINO · 14,50 €', { timeout: 4000 });
+      await cta.tap();
+      await expect(pastrami.getByTestId('poster-card-qty')).toContainText('×2');
+      await expect(page.locator('.kitch-bottom-bar')).toContainText('29,00 €');
+      await expect(page.locator('.kitch-drawer')).toHaveCount(0);
+    });
+  });
+}
+
 test('23d. H7: doppio tap su AGGIUNGI IL MENU aggiunge un solo menu', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-09-14T15:00:00'));
   await page.goto('/kitchen?table=12&nickname=Eros');
