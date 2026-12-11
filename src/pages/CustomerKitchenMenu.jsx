@@ -203,8 +203,9 @@ function ownedOrderIdsWithLegacy() {
   return ids;
 }
 
-// Bug 23c: finestra in cui il dock appena comparso ignora il tocco (un tocco lento voluto dopo ~0,5 s funziona).
+// Bug 23c: un tocco sul dock entro questa finestra e raggio dall'ultimo tocco fuori dal dock e' un doppio tap involontario.
 const DOCK_TAP_GUARD_MS = 500;
+const DOCK_TAP_GUARD_RADIUS_PX = 40;
 
 export default function CustomerKitchenMenu() {
   const { session, saveSession } = useCustomerSession();
@@ -683,15 +684,26 @@ export default function CustomerKitchenMenu() {
 
   // Bug 23c: al primo panino il dock "VAI ALLA CASSA" compare in basso, spesso proprio sopra il pulsante
   // AGGIUNGI appena premuto; un secondo tocco ravvicinato nello stesso punto cadeva sul dock e apriva il sacco.
-  // Per DOCK_TAP_GUARD_MS dalla comparsa il dock ignora il tocco. Timer (non Date.now) e ref (niente re-render).
-  const dockGuardRef = useRef(false);
-  const dockVisible = itemCount > 0;
+  // Si ricorda l'ultimo tocco FUORI dal dock per DOCK_TAP_GUARD_MS: se il dock riceve un tocco quasi nello stesso
+  // punto (<= DOCK_TAP_GUARD_RADIUS_PX) e' il "secondo tocco" e viene ignorato. Un tocco in un altro punto, un tocco
+  // lento (>0,5 s) o la tastiera (Enter: detail 0) funzionano come prima. Timer, non Date.now (test con orologio fisso).
+  const lastOutsideTapRef = useRef(null);
   useEffect(() => {
-    if (!dockVisible) { dockGuardRef.current = false; return undefined; }
-    dockGuardRef.current = true;
-    const t = setTimeout(() => { dockGuardRef.current = false; }, DOCK_TAP_GUARD_MS);
-    return () => clearTimeout(t);
-  }, [dockVisible]);
+    let timer = null;
+    const onPointerDown = (e) => {
+      if (e.target?.closest?.('.kitch-bottom-bar')) return;
+      lastOutsideTapRef.current = { x: e.clientX, y: e.clientY };
+      clearTimeout(timer);
+      timer = setTimeout(() => { lastOutsideTapRef.current = null; }, DOCK_TAP_GUARD_MS);
+    };
+    document.addEventListener('pointerdown', onPointerDown, true);
+    return () => { document.removeEventListener('pointerdown', onPointerDown, true); clearTimeout(timer); };
+  }, []);
+  const isEchoOfRecentTap = (e) => {
+    const last = lastOutsideTapRef.current;
+    if (!last || e.detail === 0) return false;
+    return Math.hypot(e.clientX - last.x, e.clientY - last.y) <= DOCK_TAP_GUARD_RADIUS_PX;
+  };
 
   // Sacco svuotato (cestino, o ultima riga rimossa): cadono anche nota e scelta di ritiro.
   // Sono contestuali a QUEL sacco — una nota "senza cipolla" sopravvissuta a un carrello
@@ -1019,7 +1031,7 @@ export default function CustomerKitchenMenu() {
                 type="button"
                 className="kitch-btn-vai kb-ticket"
                 data-testid="kitch-dock-cta"
-                onClick={() => { if (dockGuardRef.current) return; setCartOpen(true); }}
+                onClick={(e) => { if (isEchoOfRecentTap(e)) return; setCartOpen(true); }}
               >
                 <span ref={cartIconRef}>{itemCount} · Vai alla cassa</span>
                 <span>{`${total.toFixed(2).replace('.', ',')} €`}</span>
