@@ -1,0 +1,72 @@
+# E2E locali: suite Playwright contro uno Supabase LOCALE isolato sul runner (Docker di ubuntu-latest).
+# Nessun secret, nessuna credenziale di produzione, nessun DB remoto. Lo stack lo avvia scripts/e2e-local-stack.sh
+# (npx supabase@3.6.0, servizi non necessari esclusi), la suite la lancia `npm run test:e2e:local`
+# (scripts/e2e-local-run.sh: start, db reset con le migration, guardia di isolamento, suite standard, poi F-SEC-2
+# senza bypass con utenti locali inventati e gate notifiche con VAPID finta; exit != 0 se una fase fallisce).
+# Repo pubblico: gli artefatti dei fallimenti sono visibili a chiunque; contengono solo dati dello stack locale.
+name: E2E locali
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'tests/e2e/**'
+      - 'playwright*.config.js'
+      - 'scripts/e2e-*'
+      - 'supabase/migrations/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/e2e-local.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: e2e-local-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Guardia iniziale (nessuna URL Supabase preimpostata, nessun riferimento alla produzione)
+        run: |
+          if [ -n "${VITE_SUPABASE_URL:-}" ]; then
+            echo "E2E_ISOLAMENTO_FALLITO: VITE_SUPABASE_URL e' impostata prima dello stack" >&2
+            exit 1
+          fi
+          if env | grep -q 'pcrqfdzipotprqtuemso'; then
+            echo "E2E_ISOLAMENTO_FALLITO: riferimento alla produzione nelle variabili d'ambiente del job" >&2
+            exit 1
+          fi
+          echo "Guardia OK"
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Dipendenze (npm ci)
+        run: npm ci --no-audit --no-fund
+      - name: Cache Chromium Playwright
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      - name: Chromium e dipendenze di sistema
+        run: npx playwright install --with-deps chromium
+      - name: E2E su Supabase locale (stack, reset DB, suite)
+        # Report HTML + trace dei soli test falliti (gli argomenti vanno alla suite standard), finiscono nell'artefatto.
+        env:
+          PLAYWRIGHT_HTML_OPEN: never
+        run: npm run test:e2e:local -- --reporter=list,html --trace=retain-on-failure
+      - name: Carica report dei fallimenti
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-report
+          path: |
+            playwright-report/
+            test-results/
+          if-no-files-found: ignore
+          retention-days: 7
